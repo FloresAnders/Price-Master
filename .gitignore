@@ -66,6 +66,7 @@ firestore-debug.log
 !/tests/edit/data-editor-company-ownership.test.tsx
 !/tests/fondogeneral/
 !/tests/fondogeneral/provider-notification-admins.test.tsx
+!/tests/fondogeneral/shift-schedule-month.test.tsx
 !/tests/accessibility/
 !/tests/accessibility/**
 !/tests/android/
@@ -187,6 +188,7 @@ android/*
 *.test.*
 !/tests/edit/data-editor-company-ownership.test.tsx
 !/tests/fondogeneral/provider-notification-admins.test.tsx
+!/tests/fondogeneral/shift-schedule-month.test.tsx
 !/tests/extensions/timemaster-herramientas-cambiotab-observation.test.ts
 !/tests/extensions/timemaster-herramientas-vincular-tabs-settings.test.ts
 !/tests/extensions/timemaster-herramientas-vincular-tabs-sync.test.ts

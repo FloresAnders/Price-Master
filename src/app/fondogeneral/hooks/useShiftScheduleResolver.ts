@@ -158,7 +158,8 @@ export function useShiftScheduleResolver(args: {
 
   const getFGMonthlySchedulesCached = useCallback(
     async (locationValue: string, year: number, month0: number) => {
-      const key = `${locationValue}__${year}__${month0}`;
+      const month1 = month0 + 1;
+      const key = `${locationValue}__${year}__${month1}`;
       const now = Date.now();
       const cached = fgSchedulesMonthCacheRef.current.get(key);
       if (cached && now - cached.at < FG_SCHEDULES_CACHE_TTL_MS) {
@@ -168,7 +169,7 @@ export function useShiftScheduleResolver(args: {
       const promise = SchedulesService.getSchedulesByLocationYearMonth(
         locationValue,
         year,
-        month0,
+        month1,
       );
       fgSchedulesMonthCacheRef.current.set(key, { at: now, promise });
       return promise;

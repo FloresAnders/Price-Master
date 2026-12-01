@@ -578,7 +578,8 @@ export function ProviderSection({ id }: { id?: string }) {
 
   const getMonthlySchedulesCached = useCallback(
     async (locationValue: string, year: number, month0: number) => {
-      const key = `${locationValue}__${year}__${month0}`;
+      const month1 = month0 + 1;
+      const key = `${locationValue}__${year}__${month1}`;
       const now = Date.now();
       const cached = schedulesMonthCacheRef.current.get(key);
       if (cached && now - cached.at < SCHEDULES_CACHE_TTL_MS) {
@@ -587,7 +588,7 @@ export function ProviderSection({ id }: { id?: string }) {
       const promise = SchedulesService.getSchedulesByLocationYearMonth(
         locationValue,
         year,
-        month0,
+        month1,
       );
       schedulesMonthCacheRef.current.set(key, { at: now, promise });
       return promise;
@@ -810,7 +811,7 @@ export function ProviderSection({ id }: { id?: string }) {
           // Antes de las 4pm => turno "D". Desde las 4pm => turno "N".
           const shift = hour >= 16 ? "N" : "D";
 
-          // En schedules se usa month en formato JS (0-11)
+          // Intl entrega 1-12; el helper cacheado recibe mes JS (0-11)
           const month0 = Math.max(0, Math.min(11, month1 - 1));
 
           try {

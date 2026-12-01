@@ -490,7 +490,7 @@ export default function ReportesSinpePage() {
 
     Promise.all(
       keys.map((key) =>
-        SchedulesService.getSchedulesByLocationYearMonth(key, year, month0),
+        SchedulesService.getSchedulesByLocationYearMonth(key, year, month0 + 1),
       ),
     )
       .then((lists) => {

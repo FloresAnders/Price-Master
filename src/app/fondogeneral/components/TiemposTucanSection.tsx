@@ -136,7 +136,7 @@ export function TiemposTucanSection() {
           SchedulesService.getSchedulesByLocationYearMonth(
             key,
             year,
-            month - 1,
+            month,
           ),
         ),
       );

@@ -534,14 +534,15 @@ export default function FacturasCreditoPage() {
   const SCHEDULES_CACHE_TTL_MS = 5 * 60 * 1000;
   const getMonthlySchedulesCached = useCallback(
     async (locationValue: string, year: number, month0: number) => {
-      const key = `${locationValue}__${year}__${month0}`;
+      const month1 = month0 + 1;
+      const key = `${locationValue}__${year}__${month1}`;
       const now = Date.now();
       const cached = schedulesMonthCacheRef.current.get(key);
       if (cached && now - cached.at < SCHEDULES_CACHE_TTL_MS) return cached.promise;
       const promise = SchedulesService.getSchedulesByLocationYearMonth(
         locationValue,
         year,
-        month0,
+        month1,
       );
       schedulesMonthCacheRef.current.set(key, { at: now, promise });
       return promise;
