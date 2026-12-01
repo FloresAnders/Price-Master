@@ -32,7 +32,10 @@ import {
 } from "../utils/permissions";
 import ScheduleReportTab from "../components/business/ScheduleReportTab";
 import ConfirmModal from "../components/ui/ConfirmModal";
-import { resolveActorOwnerId } from "../utils/actorOwnership";
+import {
+  ensureOwnerIdArray,
+  resolveActorOwnerId,
+} from "../utils/actorOwnership";
 import { validateCompanyShiftHours } from "../utils/companyShiftHours";
 
 import EmpresasEditorSection from "./components/EmpresasEditorSection";
@@ -352,8 +355,8 @@ export default function DataEditor() {
       const isSuperadmin = currentUser?.role === "superadmin";
       const effectiveViewActor =
         isSuperadmin && selectedAdminUser ? selectedAdminUser : currentUser;
-      const effectiveViewOwnerId = normalizeUserId(
-        resolveActorOwnerId(effectiveViewActor),
+      const effectiveViewOwnerIds = new Set(
+        ensureOwnerIdArray(effectiveViewActor).map(String),
       );
 
       // Cargar empresas desde Firebase
@@ -361,9 +364,12 @@ export default function DataEditor() {
       let empresasToShow: any[] = [];
       try {
         const empresas = await EmpresasService.getAllEmpresas();
-        if (isSuperadmin && effectiveViewOwnerId) {
+        if (isSuperadmin && effectiveViewOwnerIds.size > 0) {
           empresasToShow = (empresas || []).filter(
-            (e: any) => e && e.ownerId && String(e.ownerId) === effectiveViewOwnerId,
+            (e: any) =>
+              e &&
+              e.ownerId &&
+              effectiveViewOwnerIds.has(String(e.ownerId)),
           );
         } else {
           // Si el actor autenticado tiene permiso de mantenimiento, solo mostrar
