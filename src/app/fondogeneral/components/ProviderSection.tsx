@@ -916,7 +916,8 @@ export function ProviderSection({ id }: { id?: string }) {
 
         // Filtrar admins que cumplan cualquiera de estas condiciones:
         // 1. Admins que tengan el mismo ownerId que el referenceOwnerId
-        // 2. El admin "dueño" cuyo id sea igual al referenceOwnerId (sin ownerId o ownerId vacío)
+        // 2. El admin dueño cuyo id sea igual al referenceOwnerId. Puede tener
+        //    además un ownerId heredado de un administrador padre.
         const filtered = allAdmins.filter((admin) => {
           const hasEmail = admin.email && admin.email.trim().length > 0;
           if (!hasEmail) return false;
@@ -925,10 +926,8 @@ export function ProviderSection({ id }: { id?: string }) {
           const sameOwnerId =
             admin.ownerId && admin.ownerId.trim() === referenceOwnerId;
 
-          // Condición 2: Admin dueño (su id es el referenceOwnerId y no tiene ownerId)
-          const isOwnerAdmin =
-            admin.id === referenceOwnerId &&
-            (!admin.ownerId || admin.ownerId.trim().length === 0);
+          // Condición 2: Admin dueño directo de la empresa
+          const isOwnerAdmin = admin.id === referenceOwnerId;
 
           return sameOwnerId || isOwnerAdmin;
         });
