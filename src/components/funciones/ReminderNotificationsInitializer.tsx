@@ -58,6 +58,21 @@ const getCostaRicaNow = (): { timeHHmm: string; dateKey: string } => {
 export default function ReminderNotificationsInitializer() {
   const { user: currentUser, loading: authLoading } = useAuth();
   const { ownerIds: actorOwnerIds } = useActorOwnership(currentUser);
+  const refreshUserId = currentUser?.id;
+  const refreshUserRole = currentUser?.role;
+  const refreshUserOwnerId = currentUser?.ownerId;
+  const refreshUserCompany = currentUser?.ownercompanie;
+  const refreshUser = React.useMemo(() => refreshUserId ? {
+    id: refreshUserId,
+    role: refreshUserRole,
+    ownerId: refreshUserOwnerId,
+    ownercompanie: refreshUserCompany,
+  } : null, [
+    refreshUserId,
+    refreshUserRole,
+    refreshUserOwnerId,
+    refreshUserCompany,
+  ]);
 
   const [items, setItems] = React.useState<ReminderSourceItem[]>([]);
   const [queue, setQueue] = React.useState<QueuedReminderItem[]>([]);
@@ -116,19 +131,19 @@ export default function ReminderNotificationsInitializer() {
   }, []);
 
   const refreshData = React.useCallback(async () => {
-    if (!currentUser) return;
+    if (!refreshUser) return;
 
     const allEmpresas = await EmpresasService.getAllEmpresas();
     const normalized = Array.isArray(allEmpresas) ? allEmpresas : [];
 
-    const role = String(currentUser.role || "user")
+    const role = String(refreshUser.role || "user")
       .trim()
       .toLowerCase();
     let empresas: Empresas[] = [];
     if (role === "superadmin" || role === "admin") {
       empresas = normalized;
     } else if (role === "user") {
-      const companyKey = String(currentUser.ownercompanie || "")
+      const companyKey = String(refreshUser.ownercompanie || "")
         .trim()
         .toLowerCase();
       if (companyKey) {
@@ -147,7 +162,7 @@ export default function ReminderNotificationsInitializer() {
           );
         });
       } else {
-        const ownerId = String(currentUser.ownerId || "").trim();
+        const ownerId = String(refreshUser.ownerId || "").trim();
         empresas = ownerId
           ? normalized.filter(
               (e) => String(e?.ownerId || "").trim() === ownerId,
@@ -164,7 +179,7 @@ export default function ReminderNotificationsInitializer() {
         );
       } else {
         const fallbackAllowed = new Set(
-          [currentUser.id, currentUser.ownerId]
+          [refreshUser.id, refreshUser.ownerId]
             .map((x) => String(x || "").trim())
             .filter(Boolean),
         );
@@ -176,7 +191,7 @@ export default function ReminderNotificationsInitializer() {
 
     const generalDocs = await FuncionesService.listFuncionesGeneralesAs({
       ownerIds: (actorOwnerIds || []).map((x) => String(x)),
-      role: currentUser.role,
+      role: refreshUser.role,
     });
 
     const nextItems: ReminderSourceItem[] = [];
@@ -276,18 +291,21 @@ export default function ReminderNotificationsInitializer() {
     );
 
     setItems(nextItems);
-  }, [actorOwnerIds, currentUser]);
+  }, [actorOwnerIds, refreshUser]);
 
   // Refresh reminders list.
   React.useEffect(() => {
     if (authLoading) return;
-    if (!currentUser) return;
+    if (!refreshUser) return;
     if (!hasNotificacionesPermission) return;
 
     let cancelled = false;
     let lastRefreshAt = 0;
+    let inFlight = false;
 
     const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         await refreshData();
         lastRefreshAt = Date.now();
@@ -297,6 +315,8 @@ export default function ReminderNotificationsInitializer() {
           "ReminderNotificationsInitializer: failed to refresh data",
           err,
         );
+      } finally {
+        inFlight = false;
       }
     };
 
@@ -328,7 +348,7 @@ export default function ReminderNotificationsInitializer() {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [authLoading, currentUser, hasNotificacionesPermission, refreshData]);
+  }, [authLoading, refreshUser, hasNotificacionesPermission, refreshData]);
 
   // Tick every few seconds to catch the matching minute.
   React.useEffect(() => {

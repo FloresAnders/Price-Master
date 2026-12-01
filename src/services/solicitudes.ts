@@ -251,10 +251,13 @@ export class SolicitudesService {
     if (!empresaKey) return [];
 
     try {
-      // Common case: a single query on the normalized `empresaKey` field.
+      // Read only pending rows; completed requests never enter the result set.
       const byKey = await FirestoreService.query(
         this.COLLECTION_NAME,
-        [{ field: "empresaKey", operator: "==", value: empresaKey }],
+        [
+          { field: "empresaKey", operator: "==", value: empresaKey },
+          { field: "listo", operator: "==", value: false },
+        ],
         "createdAt",
         "desc",
         limitCount,
@@ -262,15 +265,7 @@ export class SolicitudesService {
       const pendingByKey = sortByCreatedAtDesc(
         byKey.filter((row) => !row?.listo),
       ).slice(0, limitCount);
-      if (pendingByKey.length > 0) return pendingByKey;
-
-      // Legacy fallback: reached only when the key query returns nothing, for
-      // documents still missing the normalized `empresaKey` field.
-      const exact = await this.getSolicitudesByEmpresa(empresa, limitCount);
-      return sortByCreatedAtDesc(exact.filter((row) => !row?.listo)).slice(
-        0,
-        limitCount,
-      );
+      return pendingByKey;
     } catch (err) {
       console.error("Error fetching pending solicitudes for empresa", empresa, err);
       return [];
@@ -290,26 +285,6 @@ export class SolicitudesService {
     }
 
     let active = true;
-    let liveRows: any[] = [];
-    let legacyRows: any[] = [];
-    const emit = () => {
-      if (!active) return;
-      const merged = new Map<string, any>();
-      [...legacyRows, ...liveRows].forEach((row) => {
-        if (row?.id && !row?.listo) merged.set(row.id, row);
-      });
-      onRows(sortByCreatedAtDesc(Array.from(merged.values())).slice(0, limitCount));
-    };
-
-    void this.getSolicitudesByEmpresa(empresa, limitCount).then((rows) => {
-      if (!active) return;
-      legacyRows = rows.filter(
-        (row) =>
-          normalizeSolicitudEmpresaKey(String(row?.empresaKey || "")) !==
-            empresaKey || typeof row?.listo !== "boolean",
-      );
-      emit();
-    });
 
     const unsubscribe = onSnapshot(
       query(
@@ -320,8 +295,8 @@ export class SolicitudesService {
         limit(limitCount),
       ),
       (snapshot) => {
-        liveRows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-        emit();
+        if (!active) return;
+        onRows(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
       },
       (error) => {
         console.error("onSnapshot error for solicitudes:", error);

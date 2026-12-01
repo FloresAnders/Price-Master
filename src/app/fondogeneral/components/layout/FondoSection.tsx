@@ -966,7 +966,6 @@ export function FondoSection({
     useState<"D" | "N" | undefined>(currentTurno);
   const [dailyClosingSummaryRecord, setDailyClosingSummaryRecord] =
     useState<DailyClosingRecord | null>(null);
-  const [, setAuthoritativeCRDateKey] = useState("");
   const [dailyClosingOperationalDateKey, setDailyClosingOperationalDateKey] =
     useState("");
   const [, setCierreDRealStatus] = useState<{
@@ -992,30 +991,6 @@ export function FondoSection({
     dailyClosings,
     empresaForShiftResolution?.horarioApertura,
   ]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = async () => {
-      try {
-        const nowISO = await getAuthoritativeNowISO();
-        if (cancelled) return;
-        setAuthoritativeCRDateKey(
-          getCostaRicaOperationalDateKey(
-            nowISO,
-            empresaForShiftResolution?.horarioApertura,
-          ) ?? "",
-        );
-      } catch {
-        if (!cancelled) setAuthoritativeCRDateKey("");
-      }
-    };
-    void refresh();
-    const intervalId = window.setInterval(() => void refresh(), 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [company, empresaForShiftResolution?.horarioApertura]);
 
   const {
     selectedProvider,
@@ -4856,12 +4831,6 @@ export function FondoSection({
         return;
       }
     }
-    setAuthoritativeCRDateKey(
-      getCostaRicaOperationalDateKey(
-        nowISO,
-        empresaForShiftResolution?.horarioApertura,
-      ) ?? "",
-    );
     const operationalDateKey = getCostaRicaOperationalDateKey(
       nowISO,
       empresaForShiftResolution?.horarioApertura,

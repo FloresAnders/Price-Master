@@ -331,6 +331,29 @@ export class FacturasService {
     }, []);
   }
 
+  static async listAuditedMovementsByEmpresa(
+    empresa: string,
+    opts?: { limit?: number },
+  ): Promise<FacturaMovement[]> {
+    const company = String(empresa || "").trim();
+    const empresaId = this.buildEmpresaDocId(empresa);
+    const snap = await getDocs(query(
+      collection(db, this.COLLECTION_NAME, empresaId, this.MOVEMENTS_SUBCOLLECTION),
+      where("empresa", "==", company),
+      where("isAudit", "==", true),
+      orderBy("createdAt", "desc"),
+      limit(Math.max(1, Math.min(2000, opts?.limit ?? 500))),
+    ));
+    return snap.docs.reduce<FacturaMovement[]>((acc, movementDoc) => {
+      const movement = sanitizeFacturaMovement({
+        id: movementDoc.id,
+        ...(movementDoc.data() as Record<string, unknown>),
+      });
+      if (movement) acc.push(movement);
+      return acc;
+    }, []);
+  }
+
   static async listPendingForClosingPage(
     empresa: string,
     opts?: {

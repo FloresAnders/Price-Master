@@ -1997,7 +1997,7 @@ export default function FacturasCreditoPage() {
     loadedMovementsQueryKeyRef.current = "";
     setMovementsLoading(true);
     const loadPromise = filterEditedOnly
-      ? FacturasService.listMovementsByEmpresa(selectedCompany, { limit: 800 })
+      ? FacturasService.listAuditedMovementsByEmpresa(selectedCompany, { limit: 800 })
       : (() => {
           const range = getFetchDateRange();
           return FacturasService.listMovementsByDateRange(selectedCompany, {

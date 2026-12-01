@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  countUnreadOwnerChatMessages,
   getEffectiveOwnerChatId,
   markOwnerChatRead,
   resolveOwnerChatSenderSchedule,
@@ -100,6 +101,7 @@ export default function OwnerChatWidget() {
   const [pinned, setPinned] = useState<boolean | null>(null);
   const [messageText, setMessageText] = useState("");
   const [messages, setMessages] = useState<OwnerChatMessage[]>([]);
+  const [closedUnread, setClosedUnread] = useState({ ownerId: "", count: 0 });
   const [readState, setReadState] = useState<OwnerChatReadState>({
     lastReadAt: null,
     muted: false,
@@ -136,6 +138,7 @@ export default function OwnerChatWidget() {
 
   const unreadCount = useMemo(() => {
     if (!currentUserId || !chatReadStateListenerEnabled) return 0;
+    if (!open) return closedUnread.ownerId === activeOwnerId ? closedUnread.count : 0;
     return messages.filter(
       (message) =>
         message.senderId !== currentUserId &&
@@ -143,8 +146,11 @@ export default function OwnerChatWidget() {
     ).length;
   }, [
     chatReadStateListenerEnabled,
+    activeOwnerId,
+    closedUnread,
     currentUserId,
     messages,
+    open,
     readState.lastReadAt,
   ]);
   const unreadBadge =
@@ -272,13 +278,14 @@ export default function OwnerChatWidget() {
         console.error("Error listening owner chat:", listenError);
         setError("No se pudo conectar el chat.");
       },
+      open ? 50 : 1,
     );
 
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [activeOwnerId, playIncomingSound, user?.id]);
+  }, [activeOwnerId, open, playIncomingSound, user?.id]);
 
   useEffect(() => {
     let active = true;
@@ -292,6 +299,7 @@ export default function OwnerChatWidget() {
   }, [activeOwnerId]);
 
   useEffect(() => {
+    if (!open) return;
     const candidates = messages.filter(
       (message) =>
         message.senderRole === "user" &&
@@ -342,7 +350,7 @@ export default function OwnerChatWidget() {
     return () => {
       active = false;
     };
-  }, [messages, resolvedSchedulesByMessageId]);
+  }, [messages, open, resolvedSchedulesByMessageId]);
 
   useEffect(() => {
     if (!chatReadStateListenerEnabled) {
@@ -366,6 +374,21 @@ export default function OwnerChatWidget() {
 
     return () => unsubscribe();
   }, [activeOwnerId, chatReadStateListenerEnabled, currentUserId]);
+
+  useEffect(() => {
+    if (!chatReadStateListenerEnabled || open || !activeOwnerId) return;
+    let cancelled = false;
+    void countUnreadOwnerChatMessages(activeOwnerId, currentUserId, readState.lastReadAt)
+      .then((count) => {
+        if (!cancelled) setClosedUnread({ ownerId: activeOwnerId, count });
+      })
+      .catch((countError) => {
+        console.warn("Error counting unread chat messages:", countError);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOwnerId, chatReadStateListenerEnabled, currentUserId, latestMessageKey, open, readState.lastReadAt]);
 
   useEffect(() => {
     if (!open) return;

@@ -183,16 +183,15 @@ export class UsersService {
   ): Promise<User | null> {
     let directCandidate: User | null = null;
     try {
-      const users = await this.loadDirectory();
-      directCandidate =
-        users.find((user) => user.id === normalized && user.role === "admin") ??
-        null;
+      const directUser = (await this.loadDirectory(normalized))[0];
+      directCandidate = directUser?.role === "admin" ? directUser : null;
       const directEmail =
         typeof directCandidate?.email === "string"
           ? directCandidate.email.trim()
           : "";
       if (directCandidate && directEmail.length > 0) return directCandidate;
 
+      const users = await this.loadDirectory();
       const adminCandidates = users.filter(
         (user) =>
           user.role === "admin" &&

@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   doc,
+  getCountFromServer,
   limitToLast,
   onSnapshot,
   orderBy,
@@ -11,6 +12,7 @@ import {
   type FirestoreError,
   type Timestamp,
   type Unsubscribe,
+  where,
 } from "firebase/firestore";
 import { db } from "@/config/firebase";
 import { EmpresasService } from "@/services/empresas";
@@ -253,6 +255,37 @@ export function subscribeOwnerChatMessages(
     },
     onError,
   );
+}
+
+export async function countUnreadOwnerChatMessages(
+  ownerId: string,
+  userId: string,
+  lastReadAt: Timestamp | null,
+): Promise<number> {
+  const safeOwnerId = normalizeId(ownerId);
+  const safeUserId = normalizeId(userId);
+  if (!safeOwnerId || !safeUserId) return 0;
+  const messagesRef = collection(
+    db,
+    ROOT_COLLECTION,
+    safeOwnerId,
+    MESSAGES_SUBCOLLECTION,
+  );
+  const since = lastReadAt ?? new Date(0);
+  const unreadQuery = query(
+    messagesRef,
+    where("createdAt", ">", since),
+  );
+  const ownUnreadQuery = query(
+    messagesRef,
+    where("senderId", "==", safeUserId),
+    where("createdAt", ">", since),
+  );
+  const [allUnread, ownUnread] = await Promise.all([
+    getCountFromServer(unreadQuery),
+    getCountFromServer(ownUnreadQuery),
+  ]);
+  return Math.max(0, allUnread.data().count - ownUnread.data().count);
 }
 
 export async function sendOwnerChatMessage(

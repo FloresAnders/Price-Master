@@ -60,7 +60,10 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return isAppSession() && !isUserBlockedByMaintenance();
+      return isAppSession() &&
+        (request.auth.token.role != 'user' ||
+          hasActiveMaintenanceBypass() ||
+          !isUserBlockedByMaintenance());
     }
 
     function isAdmin() {
