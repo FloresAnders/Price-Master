@@ -665,7 +665,7 @@ export const resolveManagerFromControlHorario = (args: {
     : "N";
 
   if (
-    (!configuredShiftHours || expectedShift === "D") &&
+    expectedShift === "D" &&
     (!entryD || !String(entryD.employeeName || "").trim())
   ) {
     return { mode: "missing", withinHorario: true, expectedShift, dateKey };

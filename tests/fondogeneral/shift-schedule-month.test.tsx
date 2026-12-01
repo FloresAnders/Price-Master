@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useShiftScheduleResolver } from "@/app/fondogeneral/hooks/useShiftScheduleResolver";
 import { SchedulesService, type ScheduleEntry } from "@/services/schedules";
 import type { Empresas } from "@/types/firestore";
+import { resolveManagerFromControlHorario } from "@/utils/controlHorarioManager";
 
 describe("useShiftScheduleResolver month lookup", () => {
   afterEach(() => {
@@ -152,6 +153,38 @@ describe("useShiftScheduleResolver month lookup", () => {
 
     expect(refreshedResolution!).toMatchObject({
       mode: "auto",
+      manager: "ALCHACAS2",
+    });
+  });
+
+  it("accepts the expected night shift when no day shift is assigned", () => {
+    const resolution = resolveManagerFromControlHorario({
+      nowISO: "2026-12-01T01:00:00.000Z",
+      empresa: {
+        name: "ALCHACAS",
+        ubicacion: "ALCHACAS",
+        horarioApertura: "07:00",
+        horarioCierre: "23:59",
+        configurarHorasTurno: false,
+        empleados: [
+          { Empleado: "ALCHACAS2", hoursPerShift: 8 },
+        ],
+      } as Empresas,
+      monthSchedules: [
+        {
+          companieValue: "ALCHACAS",
+          employeeName: "ALCHACAS2",
+          year: 2026,
+          month: 10,
+          day: 30,
+          shift: "N",
+        },
+      ],
+    });
+
+    expect(resolution).toMatchObject({
+      mode: "auto",
+      expectedShift: "N",
       manager: "ALCHACAS2",
     });
   });
