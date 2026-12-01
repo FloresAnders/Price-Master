@@ -31,6 +31,7 @@ export type FcrPaymentCommit = {
   ledger: MovementStorage<FondoEntry>;
   invoices: FacturaMovement[];
   paymentMovements: FondoEntry[];
+  affectedFacturas: FacturaMovement[];
 };
 
 /** Reads every financial document again for each Firestore transaction attempt. */
@@ -90,6 +91,7 @@ export async function commitFcrPayments(input: {
     const noteUse = new Map<string, number>();
     const invoiceWrites: Array<{ ref: ReturnType<typeof FacturasService.buildMovementRef>; data: FacturaMovement }> = [];
     const manualWrites: FacturaMovement[] = [];
+    const updatedNotes: FacturaMovement[] = [];
 
     for (const [index, application] of input.applications.entries()) {
       const original = { ...invoiceSnapshots[index].data(), id: invoiceIds[index] } as FacturaMovement;
@@ -194,10 +196,12 @@ export async function commitFcrPayments(input: {
       const nextPaid = roundMoney2(roundMoney2(note.paidAmount) + appliedAmount);
       const balanceDue = roundMoney2(total - nextPaid);
       const paymentStatus = balanceDue === 0 ? "REBAJADA" : "PARCIAL";
-      transaction.set(noteRefs.get(id)!, {
+      const noteChanges = {
         paidAmount: nextPaid, balanceDue, paymentStatus,
         isPendingForClosing: balanceDue > 0, updateAt: input.nowISO,
-      }, { merge: true });
+      } as const;
+      transaction.set(noteRefs.get(id)!, noteChanges, { merge: true });
+      updatedNotes.push({ ...note, id, ...noteChanges });
     }
     for (const manual of manualWrites) {
       transaction.set(FacturasService.buildMovementRef(company, manual.id),
@@ -208,6 +212,9 @@ export async function commitFcrPayments(input: {
       transaction.set(MovimientosFondosService.buildMovementRef(docId, id, input.accountId),
         stripUndefinedDeep({ ...record, serverCreatedAt: serverTimestamp() }));
     }
-    return { ledger, invoices, paymentMovements };
+    return {
+      ledger, invoices, paymentMovements,
+      affectedFacturas: [...invoices, ...updatedNotes, ...manualWrites],
+    };
   });
 }

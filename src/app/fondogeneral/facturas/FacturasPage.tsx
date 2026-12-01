@@ -63,6 +63,7 @@ import {
   type FacturaViewFilter,
 } from "./facturaSearchFilters";
 import { resolveCreateInvoiceOpeningDecision } from "./createInvoiceShiftManager";
+import { mergeSavedFacturas, type FacturaQueryView } from "./mergeSavedFacturas";
 import { FacturaMobileCard } from "./FacturaMobileCard";
 import { validateFondoGeneralOpeningRequirement } from "../utils/fondo/openingRequirement";
 import { shouldBypassPendingNightDailyClosing } from "../utils/closing/pendingNightDailyClosing";
@@ -199,6 +200,11 @@ export default function FacturasCreditoPage() {
     useProviders(selectedCompany);
 
   const [movements, setMovements] = useState<FacturaMovement[]>([]);
+  const movementsRef = useRef<FacturaMovement[]>([]);
+  movementsRef.current = movements;
+  const loadedMovementsQueryKeyRef = useRef("");
+  const savedMovementsRevisionRef = useRef(0);
+  const [reloadMovementsVersion, setReloadMovementsVersion] = useState(0);
   const [movementsLoading, setMovementsLoading] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<FacturaMovement | null>(
@@ -643,58 +649,43 @@ export default function FacturasCreditoPage() {
     };
   }, [appliedFromFilter, appliedToFilter, currentDailyKey]);
 
-  const loadMovements = useCallback(
-    async (companyName: string) => {
-      if (!companyName) {
-        setMovements([]);
-        setPendingDeletionRequestIds(new Set());
-        return;
-      }
+  const queryView: FacturaQueryView = useMemo(() => {
+    const range = getFetchDateRange();
+    return {
+      company: selectedCompany,
+      startIso: range.startIso,
+      endIso: range.endIso,
+      filterEditedOnly,
+      providerCode: appliedSearchFilters.providerCode === "all" ? "" : appliedSearchFilters.providerCode,
+      paymentType: appliedSearchFilters.paymentType === "all" ? "" : appliedSearchFilters.paymentType,
+      invoiceNumber: appliedSearchFilters.invoiceNumber || "",
+      limit: 800,
+    };
+  }, [selectedCompany, filterEditedOnly, appliedSearchFilters, getFetchDateRange]);
+  const queryViewRef = useRef(queryView);
+  queryViewRef.current = queryView;
 
-      setMovementsLoading(true);
-      try {
-        const data = filterEditedOnly
-          ? await FacturasService.listMovementsByEmpresa(companyName, {
-              limit: 800,
-            })
-          : await (async () => {
-              const range = getFetchDateRange();
-              return FacturasService.listMovementsByDateRange(companyName, {
-                startIso: range.startIso,
-                endIso: range.endIso,
-                providerCode:
-                  appliedSearchFilters.providerCode === "all"
-                    ? undefined
-                    : appliedSearchFilters.providerCode,
-                paymentType:
-                  appliedSearchFilters.paymentType === "all"
-                    ? undefined
-                    : appliedSearchFilters.paymentType,
-                invoiceNumber:
-                  appliedSearchFilters.invoiceNumber || undefined,
-                limit: 800,
-              });
-            })();
-        setMovements(
-          data.filter((movement) => !isFacturaPaymentRecord(movement)),
-        );
-        const pendingDeletionRequests =
-          await PendingInvoiceDeletionRequestsService.getPendingDeletionRequestsByCompany(
-            companyName,
-          );
-        setPendingDeletionRequestIds(
-          new Set(
-            pendingDeletionRequests
-              .map((request) => request.invoiceId)
-              .filter(Boolean),
-          ),
-        );
-      } finally {
-        setMovementsLoading(false);
-      }
-    },
-    [appliedSearchFilters, filterEditedOnly, getFetchDateRange],
-  );
+  const refreshPendingDeletionRequests = useCallback(async (companyName: string) => {
+    const requests = await PendingInvoiceDeletionRequestsService.getPendingDeletionRequestsByCompany(companyName);
+    if (selectedCompanyRef.current !== companyName) return;
+    setPendingDeletionRequestIds(new Set(requests.map((request) => request.invoiceId).filter(Boolean)));
+  }, []);
+
+  const applySavedMovements = useCallback((companyName: string, saved: FacturaMovement[]) => {
+    if (selectedCompanyRef.current !== companyName) return;
+    savedMovementsRevisionRef.current += 1;
+    void refreshPendingDeletionRequests(companyName).catch((error) => {
+      console.error("[FACTURAS] Error loading deletion requests:", error);
+    });
+    if (loadedMovementsQueryKeyRef.current !== JSON.stringify(queryViewRef.current)) {
+      setReloadMovementsVersion((version) => version + 1);
+      return;
+    }
+    const result = mergeSavedFacturas(movementsRef.current, saved, queryViewRef.current);
+    movementsRef.current = result.movements;
+    setMovements(result.movements);
+    if (result.requiresReload) setReloadMovementsVersion((version) => version + 1);
+  }, [refreshPendingDeletionRequests]);
 
   useEffect(() => {
     setColumnWidths((prev) => {
@@ -1172,7 +1163,7 @@ export default function FacturasCreditoPage() {
     setCreateFormError(null);
     try {
       await FacturasService.upsertMovements(empresa, movements);
-      await loadMovements(empresa);
+      applySavedMovements(empresa, movements);
       showToast(
         movements.length > 1
           ? isCreditNote
@@ -1205,7 +1196,7 @@ export default function FacturasCreditoPage() {
     createManager,
     createNotes,
     createProviderCode,
-    loadMovements,
+    applySavedMovements,
     resetCreateForm,
     resolveConfiguredShiftEmployeesForNow,
     resolveShiftManagerForNow,
@@ -1274,7 +1265,7 @@ export default function FacturasCreditoPage() {
     setEditZeroNCError(null);
     try {
       await FacturasService.upsertMovement(selectedCompany, updatedMovement);
-      await loadMovements(selectedCompany);
+      applySavedMovements(selectedCompany, [updatedMovement]);
       showToast("Monto de nota de credito actualizado.", "success", 3500);
       setEditZeroNCTarget(null);
       setEditZeroNCAmount("");
@@ -1287,7 +1278,7 @@ export default function FacturasCreditoPage() {
   }, [
     editZeroNCAmount,
     editZeroNCTarget,
-    loadMovements,
+    applySavedMovements,
     selectedCompany,
     showToast,
   ]);
@@ -1880,7 +1871,7 @@ export default function FacturasCreditoPage() {
           console.warn("[FACTURAS] localStorage snapshot write failed:", storageError);
         }
 
-        await loadMovements(selectedCompany);
+        applySavedMovements(selectedCompany, committed.affectedFacturas);
         showToast(
           committed.invoices[0].paymentStatus === "PAGADA" && paymentAmountToApply <= 0
             ? "Factura saldada con notas de crédito."
@@ -1901,7 +1892,7 @@ export default function FacturasCreditoPage() {
     [
       closePaymentModal,
       isAdminOrSuperAdmin,
-      loadMovements,
+      applySavedMovements,
       enteredPaymentAmount,
       paymentCreditNoteResolution,
       paymentManager2,
@@ -1917,36 +1908,33 @@ export default function FacturasCreditoPage() {
     ],
   );
 
+  const closingProviderCodes = useMemo(() => Array.from(new Set(
+    providers
+      .filter((provider) => provider.name?.trim().toUpperCase() === CIERRE_FONDO_VENTAS_PROVIDER_NAME)
+      .map((provider) => provider.code)
+      .filter(Boolean),
+  )), [providers]);
+
   useEffect(() => {
     let cancelled = false;
     const checkPending = async () => {
       setPendingCierreDeCaja(false);
-      if (!selectedCompany || providersLoading) return;
+      if (!selectedCompany || providersLoading || closingProviderCodes.length === 0) return;
       try {
         const docId =
           MovimientosFondosService.buildCompanyMovementsKey(selectedCompany);
         if (!docId) return;
-        const page = await MovimientosFondosService.listMovementsPage(docId, {
-          pageSize: 400,
-        });
+        const latestClosings = await Promise.all(closingProviderCodes.map((providerCode) =>
+          MovimientosFondosService.getLatestMovementByProvider(docId, providerCode),
+        ));
         if (cancelled) return;
 
         // Find the most recent 'CIERRE FONDO VENTAS' movement timestamp
         let cierreEntryTs = 0;
-        for (const m of page.items) {
-          const provCode = (m as any).providerCode;
-          if (!provCode) continue;
-          const provider = providers.find((p) => p.code === provCode);
-          if (
-            provider?.name?.toUpperCase() === CIERRE_FONDO_VENTAS_PROVIDER_NAME
-          ) {
-            const created = String(
-              (m as any).createdAt || (m as any).updateAt || "",
-            );
-            const parsed = Date.parse(created);
-            if (!Number.isNaN(parsed) && parsed > cierreEntryTs)
-              cierreEntryTs = parsed;
-          }
+        for (const movement of latestClosings) {
+          if (!movement) continue;
+          const parsed = Date.parse(String(movement.createdAt || movement.updateAt || ""));
+          if (!Number.isNaN(parsed) && parsed > cierreEntryTs) cierreEntryTs = parsed;
         }
 
         if (cancelled) return;
@@ -1991,7 +1979,7 @@ export default function FacturasCreditoPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedCompany, providers, providersLoading]);
+  }, [selectedCompany, closingProviderCodes, providersLoading]);
 
   const closePendingCierreModal = useCallback(() => {
     setPendingCierreModalOpen(false);
@@ -1999,10 +1987,14 @@ export default function FacturasCreditoPage() {
   useEffect(() => {
     let cancelled = false;
     if (!selectedCompany) {
+      movementsRef.current = [];
+      loadedMovementsQueryKeyRef.current = "";
       setMovements([]);
       return;
     }
 
+    const revisionAtStart = savedMovementsRevisionRef.current;
+    loadedMovementsQueryKeyRef.current = "";
     setMovementsLoading(true);
     const loadPromise = filterEditedOnly
       ? FacturasService.listMovementsByEmpresa(selectedCompany, { limit: 800 })
@@ -2025,10 +2017,11 @@ export default function FacturasCreditoPage() {
         })();
     loadPromise
       .then((data) => {
-        if (cancelled) return;
-        setMovements(
-          data.filter((movement) => !isFacturaPaymentRecord(movement)),
-        );
+        if (cancelled || revisionAtStart !== savedMovementsRevisionRef.current) return;
+        const visible = data.filter((movement) => !isFacturaPaymentRecord(movement));
+        movementsRef.current = visible;
+        loadedMovementsQueryKeyRef.current = JSON.stringify(queryView);
+        setMovements(visible);
       })
       .catch((err) => {
         console.error("[FACTURAS] Error loading movements:", err);
@@ -2053,6 +2046,8 @@ export default function FacturasCreditoPage() {
     showToast,
     filterEditedOnly,
     appliedSearchFilters,
+    reloadMovementsVersion,
+    queryView,
   ]);
 
   useEffect(() => {

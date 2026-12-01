@@ -1340,6 +1340,21 @@ export class MovimientosFondosService {
     return { items, cursor: nextCursor, exhausted };
   }
 
+  static async getLatestMovementByProvider(
+    docId: string,
+    providerCode: string,
+  ): Promise<{ createdAt?: string; updateAt?: string } | null> {
+    if (!docId || !providerCode) return null;
+    const q = query(
+      this.movementsCollectionRef(docId),
+      where("providerCode", "==", providerCode),
+      orderBy("createdAt", "desc"),
+      limit(1),
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.empty ? null : snapshot.docs[0].data();
+  }
+
   static async listMovementsPageByCreatedAtRange<T = unknown>(
     docId: string,
     options: {
