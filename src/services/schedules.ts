@@ -228,11 +228,11 @@ export class SchedulesService {
       const monthRows = await this.getSchedulesByLocationYearMonth(
         locationValue,
         cursor.getFullYear(),
-        cursor.getMonth() + 1,
+        cursor.getMonth(),
       );
       rows.push(
         ...monthRows.filter((row) => {
-          const date = new Date(row.year, row.month - 1, row.day);
+          const date = new Date(row.year, row.month, row.day);
           return date >= start && date <= end;
         }),
       );

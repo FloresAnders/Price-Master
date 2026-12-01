@@ -163,7 +163,7 @@ export async function resolveOwnerChatSenderSchedule(
         SchedulesService.getSchedulesByLocationYearMonth(
           key,
           parts.year,
-          parts.month0 + 1,
+          parts.month0,
         ).catch(() => []),
       ),
     );

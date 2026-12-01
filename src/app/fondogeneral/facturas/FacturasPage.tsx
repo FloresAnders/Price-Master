@@ -518,35 +518,9 @@ export default function FacturasCreditoPage() {
     useState<ShiftCode>("D");
   const [missingShiftDateKey, setMissingShiftDateKey] = useState("");
 
-  const schedulesMonthCacheRef = React.useRef<
-    Map<
-      string,
-      {
-        at: number;
-        promise: Promise<
-          Awaited<
-            ReturnType<typeof SchedulesService.getSchedulesByLocationYearMonth>
-          >
-        >;
-      }
-    >
-  >(new Map());
-  const SCHEDULES_CACHE_TTL_MS = 5 * 60 * 1000;
   const getMonthlySchedulesCached = useCallback(
-    async (locationValue: string, year: number, month0: number) => {
-      const month1 = month0 + 1;
-      const key = `${locationValue}__${year}__${month1}`;
-      const now = Date.now();
-      const cached = schedulesMonthCacheRef.current.get(key);
-      if (cached && now - cached.at < SCHEDULES_CACHE_TTL_MS) return cached.promise;
-      const promise = SchedulesService.getSchedulesByLocationYearMonth(
-        locationValue,
-        year,
-        month1,
-      );
-      schedulesMonthCacheRef.current.set(key, { at: now, promise });
-      return promise;
-    },
+    (locationValue: string, year: number, month0: number) =>
+      SchedulesService.getSchedulesByLocationYearMonth(locationValue, year, month0),
     [],
   );
 

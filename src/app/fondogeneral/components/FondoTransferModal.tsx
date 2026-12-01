@@ -288,7 +288,7 @@ export function FondoTransferModal({
       const schedules = (
         await Promise.all(
           Array.from(new Set(keys)).map((key) =>
-            SchedulesService.getSchedulesByLocationYearMonth(key, year, month),
+            SchedulesService.getSchedulesByLocationYearMonth(key, year, month - 1),
           ),
         )
       ).flat();

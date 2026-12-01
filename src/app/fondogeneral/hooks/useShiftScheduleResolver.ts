@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { SchedulesService } from "@/services/schedules";
 import type { Empresas } from "@/types/firestore";
 import {
@@ -7,8 +7,6 @@ import {
   resolveManagerFromControlHorario,
 } from "@/utils/controlHorarioManager";
 import { getConfiguredShiftHours } from "@/utils/companyShiftHours";
-
-const FG_SCHEDULES_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const getCompanyKeysToTry = (
   company: string,
@@ -144,36 +142,9 @@ export function useShiftScheduleResolver(args: {
     providers,
     cierreFondoVentasMinutesAfterEnd,
   } = args;
-  const fgSchedulesMonthCacheRef = useRef<
-    Map<
-      string,
-      {
-        at: number;
-        promise: Promise<
-          Awaited<ReturnType<typeof SchedulesService.getSchedulesByLocationYearMonth>>
-        >;
-      }
-    >
-  >(new Map());
-
   const getFGMonthlySchedulesCached = useCallback(
-    async (locationValue: string, year: number, month0: number) => {
-      const month1 = month0 + 1;
-      const key = `${locationValue}__${year}__${month1}`;
-      const now = Date.now();
-      const cached = fgSchedulesMonthCacheRef.current.get(key);
-      if (cached && now - cached.at < FG_SCHEDULES_CACHE_TTL_MS) {
-        return cached.promise;
-      }
-
-      const promise = SchedulesService.getSchedulesByLocationYearMonth(
-        locationValue,
-        year,
-        month1,
-      );
-      fgSchedulesMonthCacheRef.current.set(key, { at: now, promise });
-      return promise;
-    },
+    (locationValue: string, year: number, month0: number) =>
+      SchedulesService.getSchedulesByLocationYearMonth(locationValue, year, month0),
     [],
   );
 
