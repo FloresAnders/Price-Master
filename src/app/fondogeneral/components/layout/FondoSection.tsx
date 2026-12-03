@@ -698,6 +698,7 @@ export function FondoSection({
       const dayShiftHours = resolveCashOpeningDayShiftHours({
         empresa: freshEmpresa,
         entryD: timing.entryD,
+        entryN: timing.entryN,
       });
       if (dayShiftHours === null) {
         throw new Error("CASH_OPENING_SHIFT_HOURS_UNAVAILABLE");

@@ -62,6 +62,7 @@ export function resolveCashOpeningDayShiftHours(args: {
     empleados?: Array<{ Empleado?: string; hoursPerShift?: number }>;
   } | null;
   entryD?: { employeeName?: string | null; horasPorDia?: number | null } | null;
+  entryN?: { employeeName?: string | null; horasPorDia?: number | null } | null;
 }): number | null {
   const configured = getConfiguredShiftHours(
     args.empresa as Partial<Empresas> | null | undefined,
@@ -69,26 +70,43 @@ export function resolveCashOpeningDayShiftHours(args: {
   if (configured) return configured.dayHours;
   if (args.empresa?.configurarHorasTurno === true) return null;
 
-  const employeeName = String(args.entryD?.employeeName || "")
-    .trim()
-    .toLocaleLowerCase("es");
-  const employeeHours = employeeName
-    ? args.empresa?.empleados?.find(
-        (employee) =>
-          String(employee.Empleado || "")
-            .trim()
-            .toLocaleLowerCase("es") === employeeName,
-      )?.hoursPerShift
-    : null;
-  const normalizedEmployeeHours = Number(employeeHours);
-  if (Number.isFinite(normalizedEmployeeHours) && normalizedEmployeeHours > 0) {
-    return normalizedEmployeeHours;
-  }
+  const resolveEntryHours = (
+    entry?: { employeeName?: string | null; horasPorDia?: number | null } | null,
+  ): number | null => {
+    const employeeName = String(entry?.employeeName || "")
+      .trim()
+      .toLocaleLowerCase("es");
+    const employeeHours = employeeName
+      ? args.empresa?.empleados?.find(
+          (employee) =>
+            String(employee.Empleado || "")
+              .trim()
+              .toLocaleLowerCase("es") === employeeName,
+        )?.hoursPerShift
+      : null;
+    const normalizedEmployeeHours = Number(employeeHours);
+    if (Number.isFinite(normalizedEmployeeHours) && normalizedEmployeeHours > 0) {
+      return normalizedEmployeeHours;
+    }
 
-  const scheduleHours = Number(args.entryD?.horasPorDia);
-  return Number.isFinite(scheduleHours) && scheduleHours > 0
-    ? scheduleHours
-    : null;
+    const scheduleHours = Number(entry?.horasPorDia);
+    return Number.isFinite(scheduleHours) && scheduleHours > 0
+      ? scheduleHours
+      : null;
+  };
+
+  const dayHours = resolveEntryHours(args.entryD);
+  if (dayHours !== null) return dayHours;
+
+  const nightHours = resolveEntryHours(args.entryN);
+  const openMin = parseHHMMToMinutes(args.empresa?.horarioApertura);
+  const closeMin = parseHHMMToMinutes(args.empresa?.horarioCierre);
+  if (nightHours === null || openMin === null || closeMin === null) return null;
+
+  const nightEndMin = closeMin <= openMin ? closeMin + 1440 : closeMin;
+  const operatingMinutes = nightEndMin - openMin + 1;
+  const inferredDayMinutes = operatingMinutes - Math.round(nightHours * 60);
+  return inferredDayMinutes > 0 ? inferredDayMinutes / 60 : null;
 }
 
 export function resolveCashOpeningEnforcementWindow(args: {
