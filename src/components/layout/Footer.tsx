@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { NotebookText } from "lucide-react";
 import { useVersion } from "../../hooks/useVersion";
+import ServerClock from "./ServerClock";
 import delikorLogo from "../../../public/Logos/delikor.png";
 import tmLogo from "../../../public/Logos/LogoBlanco2.png";
 
@@ -62,8 +63,8 @@ export default function Footer() {
               className="hidden md:block h-12 w-px bg-black/10 dark:bg-white/10"
               aria-hidden="true"
             />
-
-            <div className="flex items-center justify-center gap-3 md:flex-none">
+            <div className="flex flex-col items-center gap-3 md:flex-none">
+              <div className="flex items-center justify-center gap-3">
               <a
                 href="https://facebook.com"
                 target="_blank"
@@ -113,6 +114,8 @@ export default function Footer() {
               >
                 <NotebookText className="h-5 w-5" aria-hidden="true" />
               </button>
+              </div>
+              <ServerClock />
             </div>
 
             <div
@@ -120,76 +123,78 @@ export default function Footer() {
               aria-hidden="true"
             />
 
-            <div className="flex flex-col items-center gap-4 text-center md:flex-1 md:flex-row md:items-center md:justify-end md:text-right">
-              <div>
-                <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-[var(--foreground)] md:justify-end">
-                  <span>
-                    © {new Date().getFullYear()}{" "}
-                    <span className="font-semibold">Time Master</span>
-                  </span>
-                  <span className="hidden sm:inline text-[var(--muted-foreground)]">
-                    |
-                  </span>
-                  <span className="rounded-full border border-black/10 bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-[var(--foreground)] dark:border-white/10 dark:bg-white/10">
-                    v{version}
-                  </span>
-                  {isLocalNewer && (
-                    <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:border-amber-300/40 dark:bg-amber-400/20 dark:text-amber-300">
-                      PENDIENTE
+            <div className="flex flex-col items-center gap-3 text-center md:flex-1 md:items-end md:text-right">
+              <div className="flex flex-col items-center gap-4 md:flex-row md:justify-end">
+                <div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-[var(--foreground)] md:justify-end">
+                    <span>
+                      © {new Date().getFullYear()}{" "}
+                      <span className="font-semibold">Time Master</span>
                     </span>
-                  )}
+                    <span className="hidden sm:inline text-[var(--muted-foreground)]">
+                      |
+                    </span>
+                    <span className="rounded-full border border-black/10 bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-[var(--foreground)] dark:border-white/10 dark:bg-white/10">
+                      v{version}
+                    </span>
+                    {isLocalNewer && (
+                      <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:border-amber-300/40 dark:bg-amber-400/20 dark:text-amber-300">
+                        PENDIENTE
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Todos los derechos reservados.
+                  </p>
+                  <nav
+                    className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] md:justify-end"
+                    aria-label="Información legal"
+                  >
+                    <a
+                      href="/about"
+                      className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
+                    >
+                      Acerca de
+                    </a>
+                    <a
+                      href="/privacy/gmail-sinpe"
+                      className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
+                    >
+                      Privacidad Gmail
+                    </a>
+                    <a
+                      href="/privacy/encabezado-impresion"
+                      className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
+                    >
+                      Privacidad impresión
+                    </a>
+                    <a
+                      href="/terms"
+                      className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
+                    >
+                      Condiciones
+                    </a>
+                  </nav>
                 </div>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  Todos los derechos reservados.
-                </p>
-                <nav
-                  className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] md:justify-end"
-                  aria-label="Información legal"
-                >
-                  <a
-                    href="/about"
-                    className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
-                  >
-                    Acerca de
-                  </a>
-                  <a
-                    href="/privacy/gmail-sinpe"
-                    className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
-                  >
-                    Privacidad Gmail
-                  </a>
-                  <a
-                    href="/privacy/encabezado-impresion"
-                    className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
-                  >
-                    Privacidad impresión
-                  </a>
-                  <a
-                    href="/terms"
-                    className="text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
-                  >
-                    Condiciones
-                  </a>
-                </nav>
-              </div>
 
-              <div
-                className="hidden md:block h-10 w-px bg-black/10 dark:bg-white/10"
-                aria-hidden="true"
-              />
-
-              <div className="flex flex-col items-center">
-                <span className="text-[11px] text-[var(--muted-foreground)]">
-                  Sponsored by
-                </span>
-                <Image
-                  src={delikorLogo}
-                  alt="Delikor"
-                  width={140}
-                  height={36}
-                  sizes="(min-width: 640px) 180px, 140px"
-                  className="h-7 sm:h-9 w-auto object-contain"
+                <div
+                  className="hidden md:block h-10 w-px bg-black/10 dark:bg-white/10"
+                  aria-hidden="true"
                 />
+
+                <div className="flex flex-col items-center">
+                  <span className="text-[11px] text-[var(--muted-foreground)]">
+                    Sponsored by
+                  </span>
+                  <Image
+                    src={delikorLogo}
+                    alt="Delikor"
+                    width={140}
+                    height={36}
+                    sizes="(min-width: 640px) 180px, 140px"
+                    className="h-7 sm:h-9 w-auto object-contain"
+                  />
+                </div>
               </div>
             </div>
           </div>
