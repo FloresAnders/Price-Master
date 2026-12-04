@@ -10,9 +10,33 @@ export type NewPuntoVentaProduct = {
   price: number;
 };
 
+export type PuntoVentaSaleType = "cash" | "credit";
+
+export type PuntoVentaSaleItem = {
+  id: string;
+  name: string;
+  price: number;
+  quantity: number;
+};
+
+export type NewPuntoVentaSale = {
+  customer: string;
+  saleType: PuntoVentaSaleType;
+  items: PuntoVentaSaleItem[];
+  total: number;
+  received: number;
+  change: number;
+};
+
+export type PuntoVentaSale = NewPuntoVentaSale & {
+  id: string;
+  createdAt: string;
+};
+
 const DB_NAME = "punto-venta-products-db";
-const DB_VERSION = 1;
-const STORE_NAME = "products";
+const DB_VERSION = 2;
+const PRODUCTS_STORE_NAME = "products";
+const SALES_STORE_NAME = "sales";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -22,8 +46,11 @@ function openOnce(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = () => {
       const database = request.result;
-      if (!database.objectStoreNames.contains(STORE_NAME)) {
-        database.createObjectStore(STORE_NAME, { keyPath: "id" });
+      if (!database.objectStoreNames.contains(PRODUCTS_STORE_NAME)) {
+        database.createObjectStore(PRODUCTS_STORE_NAME, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(SALES_STORE_NAME)) {
+        database.createObjectStore(SALES_STORE_NAME, { keyPath: "id" });
       }
     };
     request.onsuccess = () => {
@@ -45,7 +72,7 @@ function openOnce(): Promise<IDBDatabase> {
   });
 }
 
-async function openPuntoVentaProductsDb(): Promise<IDBDatabase> {
+async function openPuntoVentaDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
     throw new Error("IndexedDB no está disponible en este dispositivo.");
   }
@@ -82,19 +109,19 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-function createProductId(): string {
+function createId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }
 
-  return `product-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export async function getPuntoVentaProducts(): Promise<PuntoVentaProduct[]> {
-  const database = await openPuntoVentaProductsDb();
-  const transaction = database.transaction(STORE_NAME, "readonly");
+  const database = await openPuntoVentaDb();
+  const transaction = database.transaction(PRODUCTS_STORE_NAME, "readonly");
   const request = transaction
-    .objectStore(STORE_NAME)
+    .objectStore(PRODUCTS_STORE_NAME)
     .getAll() as IDBRequest<PuntoVentaProduct[]>;
   const products = await requestToPromise(request);
   await transactionDone(transaction);
@@ -123,15 +150,71 @@ export async function addPuntoVentaProduct(
   }
 
   const product: PuntoVentaProduct = {
-    id: createProductId(),
+    id: createId("product"),
     name,
     price: priceInCents / 100,
     createdAt: Date.now(),
   };
-  const database = await openPuntoVentaProductsDb();
-  const transaction = database.transaction(STORE_NAME, "readwrite");
-  transaction.objectStore(STORE_NAME).add(product);
+  const database = await openPuntoVentaDb();
+  const transaction = database.transaction(PRODUCTS_STORE_NAME, "readwrite");
+  transaction.objectStore(PRODUCTS_STORE_NAME).add(product);
   await transactionDone(transaction);
 
   return product;
+}
+
+export async function getPuntoVentaSales(): Promise<PuntoVentaSale[]> {
+  const database = await openPuntoVentaDb();
+  const transaction = database.transaction(SALES_STORE_NAME, "readonly");
+  const request = transaction
+    .objectStore(SALES_STORE_NAME)
+    .getAll() as IDBRequest<PuntoVentaSale[]>;
+  const sales = await requestToPromise(request);
+  await transactionDone(transaction);
+
+  return sales.sort((first, second) =>
+    second.createdAt.localeCompare(first.createdAt),
+  );
+}
+
+export async function addPuntoVentaSale(
+  input: NewPuntoVentaSale,
+): Promise<PuntoVentaSale> {
+  const customer = input.customer.trim();
+  if (!customer) {
+    throw new Error("El nombre del cliente es obligatorio.");
+  }
+  if (input.items.length === 0) {
+    throw new Error("La venta debe incluir al menos un producto.");
+  }
+
+  const totalCents = Math.round((input.total + Number.EPSILON) * 100);
+  if (
+    !Number.isFinite(input.total) ||
+    !Number.isSafeInteger(totalCents) ||
+    totalCents < 1
+  ) {
+    throw new Error("El total de la venta no es válido.");
+  }
+
+  const sale: PuntoVentaSale = {
+    ...input,
+    customer,
+    id: createId("sale"),
+    createdAt: new Date().toISOString(),
+    items: input.items.map((item) => ({ ...item })),
+  };
+  const database = await openPuntoVentaDb();
+  const transaction = database.transaction(SALES_STORE_NAME, "readwrite");
+  transaction.objectStore(SALES_STORE_NAME).add(sale);
+  await transactionDone(transaction);
+
+  return sale;
+}
+
+export async function clearPuntoVentaSales(): Promise<void> {
+  const database = await openPuntoVentaDb();
+  const transaction = database.transaction(SALES_STORE_NAME, "readwrite");
+  transaction.objectStore(SALES_STORE_NAME).clear();
+  await transactionDone(transaction);
 }

@@ -19,7 +19,11 @@ import {
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import {
   addPuntoVentaProduct,
+  addPuntoVentaSale,
+  clearPuntoVentaSales,
   getPuntoVentaProducts,
+  getPuntoVentaSales,
+  type PuntoVentaSale,
 } from "@/services/puntoVentaProductsDb";
 
 export interface CatalogProduct {
@@ -110,17 +114,6 @@ export function removeCartItem(
 
 type SaleType = "cash" | "credit";
 
-interface CompletedSale {
-  id: string;
-  customer: string;
-  saleType: SaleType;
-  items: CartItem[];
-  total: number;
-  received: number;
-  change: number;
-  createdAt: string;
-}
-
 export default function PuntoVenta() {
   const [customer, setCustomer] = useState("");
   const [saleType, setSaleType] = useState<SaleType>("cash");
@@ -138,7 +131,13 @@ export default function PuntoVenta() {
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [amountReceived, setAmountReceived] = useState("");
   const [paymentError, setPaymentError] = useState("");
-  const [completedSales, setCompletedSales] = useState<CompletedSale[]>([]);
+  const [invoiceSaveError, setInvoiceSaveError] = useState("");
+  const [isSavingSale, setIsSavingSale] = useState(false);
+  const [completedSales, setCompletedSales] = useState<PuntoVentaSale[]>([]);
+  const [isSalesLoading, setIsSalesLoading] = useState(true);
+  const [salesError, setSalesError] = useState("");
+  const [isClearSalesModalOpen, setIsClearSalesModalOpen] = useState(false);
+  const [isClearingSales, setIsClearingSales] = useState(false);
   const [pendingRemoval, setPendingRemoval] = useState<CartItem | null>(null);
   const paymentInputRef = useRef<HTMLInputElement>(null);
 
@@ -161,6 +160,20 @@ export default function PuntoVenta() {
       })
       .finally(() => {
         if (isActive) setIsCatalogLoading(false);
+      });
+
+    getPuntoVentaSales()
+      .then((sales) => {
+        if (isActive) setCompletedSales(sales);
+      })
+      .catch((error: unknown) => {
+        if (!isActive) return;
+        const message =
+          error instanceof Error ? error.message : "Error desconocido";
+        setSalesError(`No se pudieron cargar las ventas guardadas: ${message}`);
+      })
+      .finally(() => {
+        if (isActive) setIsSalesLoading(false);
       });
 
     return () => {
@@ -305,16 +318,20 @@ export default function PuntoVenta() {
 
     setAmountReceived(String(total));
     setPaymentError("");
+    setInvoiceSaveError("");
     setIsInvoiceModalOpen(true);
   };
 
   const closeInvoiceModal = () => {
+    if (isSavingSale) return;
     setIsInvoiceModalOpen(false);
     setPaymentError("");
+    setInvoiceSaveError("");
   };
 
-  const handleConfirmInvoice = (event: FormEvent<HTMLFormElement>) => {
+  const handleConfirmInvoice = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSavingSale) return;
 
     const received = saleType === "cash" ? Number(amountReceived) : 0;
     if (saleType === "cash" && (!Number.isFinite(received) || received < total)) {
@@ -325,26 +342,53 @@ export default function PuntoVenta() {
 
     const customerName = customer.trim() || "Cliente general";
     const saleTypeLabel = saleType === "cash" ? "Contado" : "Crédito";
-    const sale: CompletedSale = {
-      id: `${Date.now()}-${completedSales.length}`,
-      customer: customerName,
-      saleType,
-      items: cart.map((item) => ({ ...item })),
-      total,
-      received,
-      change: saleType === "cash" ? received - total : 0,
-      createdAt: new Date().toISOString(),
-    };
+    setIsSavingSale(true);
+    setInvoiceSaveError("");
+    try {
+      const sale = await addPuntoVentaSale({
+        customer: customerName,
+        saleType,
+        items: cart.map((item) => ({ ...item })),
+        total,
+        received,
+        change: saleType === "cash" ? received - total : 0,
+      });
+      setCompletedSales((sales) => [sale, ...sales]);
+      setSalesError("");
+      setStatus(
+        `Venta guardada en este dispositivo: ${customerName}, ${saleTypeLabel}, ${formattedTotal}.`,
+      );
+      setCart([]);
+      setCustomer("");
+      setAmountReceived("");
+      setIsInvoiceModalOpen(false);
+      setPaymentError("");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Error desconocido";
+      setInvoiceSaveError(`No se pudo guardar la venta local: ${message}`);
+    } finally {
+      setIsSavingSale(false);
+    }
+  };
 
-    setCompletedSales((sales) => [sale, ...sales]);
-    setStatus(
-      `Factura preparada para ${customerName}: ${saleTypeLabel}, ${formattedTotal}. Demostración sin persistencia.`,
-    );
-    setCart([]);
-    setCustomer("");
-    setAmountReceived("");
-    setIsInvoiceModalOpen(false);
-    setPaymentError("");
+  const handleClearSales = async () => {
+    if (isClearingSales || completedSales.length === 0) return;
+
+    setIsClearingSales(true);
+    setSalesError("");
+    try {
+      await clearPuntoVentaSales();
+      setCompletedSales([]);
+      setIsClearSalesModalOpen(false);
+      setStatus("Ventas eliminadas de este dispositivo.");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Error desconocido";
+      setSalesError(`No se pudieron eliminar las ventas guardadas: ${message}`);
+    } finally {
+      setIsClearingSales(false);
+    }
   };
 
   return (
@@ -733,8 +777,8 @@ export default function PuntoVenta() {
                 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
               />
               <p className="text-sm leading-6 text-[var(--muted-foreground)]">
-                Esta pantalla es una demostración local. Facturar no guarda ni
-                envía información.
+                Esta pantalla es una demostración local. Ventas se guardan en
+                IndexedDB de este dispositivo; no se envían.
               </p>
             </div>
 
@@ -752,6 +796,11 @@ export default function PuntoVenta() {
           aria-labelledby="completed-sales-title"
           className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:p-6"
         >
+          {salesError ? (
+            <p role="alert" className="mb-4 text-sm font-medium text-red-600">
+              {salesError}
+            </p>
+          ) : null}
           <details>
             <summary
               id="completed-sales-title"
@@ -759,9 +808,13 @@ export default function PuntoVenta() {
             >
               Ventas realizadas ({completedSales.length})
             </summary>
-            {completedSales.length === 0 ? (
+            {isSalesLoading ? (
               <p className="mt-4 text-sm text-[var(--muted-foreground)]">
-                Aún no hay ventas realizadas en esta sesión.
+                Cargando ventas guardadas...
+              </p>
+            ) : completedSales.length === 0 ? (
+              <p className="mt-4 text-sm text-[var(--muted-foreground)]">
+                Aún no hay ventas guardadas en este dispositivo.
               </p>
             ) : (
               <ul className="mt-4 divide-y divide-[var(--border)]">
@@ -806,6 +859,20 @@ export default function PuntoVenta() {
               </ul>
             )}
           </details>
+          {!isSalesLoading && completedSales.length > 0 ? (
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setSalesError("");
+                  setIsClearSalesModalOpen(true);
+                }}
+                className="min-h-11 rounded-lg border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-600 transition-colors hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
+              >
+                Limpiar ventas
+              </button>
+            </div>
+          ) : null}
           <p className="mt-5 border-t border-[var(--border)] pt-4 text-right text-lg font-bold text-[var(--foreground)]">
             Total de ventas: {CURRENCY_FORMATTER.format(completedSalesTotal)}
           </p>
@@ -814,9 +881,14 @@ export default function PuntoVenta() {
 
       <ModalDialog
         open={isInvoiceModalOpen}
+        dismissible={!isSavingSale}
         onRequestClose={closeInvoiceModal}
         aria-labelledby="invoice-confirmation-title"
-        aria-describedby="invoice-confirmation-description"
+        aria-describedby={
+          invoiceSaveError
+            ? "invoice-confirmation-description invoice-save-error"
+            : "invoice-confirmation-description"
+        }
         className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-0 text-[var(--foreground)] shadow-2xl"
       >
         <form onSubmit={handleConfirmInvoice} className="p-5 sm:p-6">
@@ -845,6 +917,7 @@ export default function PuntoVenta() {
                 inputMode="decimal"
                 required
                 autoFocus
+                disabled={isSavingSale}
                 ref={paymentInputRef}
                 value={formatCRCInput(amountReceived)}
                 onFocus={(event) => event.currentTarget.select()}
@@ -888,19 +961,31 @@ export default function PuntoVenta() {
             </p>
           )}
 
+          {invoiceSaveError ? (
+            <p
+              id="invoice-save-error"
+              role="alert"
+              className="mt-4 text-sm font-medium text-red-600"
+            >
+              {invoiceSaveError}
+            </p>
+          ) : null}
+
           <div className="mt-6 grid grid-cols-2 gap-3">
             <button
               type="button"
+              disabled={isSavingSale}
               onClick={closeInvoiceModal}
-              className="min-h-12 rounded-xl border border-[var(--border)] px-4 py-3 font-semibold transition hover:bg-[var(--muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="min-h-12 rounded-xl border border-[var(--border)] px-4 py-3 font-semibold transition hover:bg-[var(--muted)] disabled:cursor-wait disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="min-h-12 rounded-xl bg-[var(--primary)] px-4 py-3 font-semibold text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              disabled={isSavingSale}
+              className="min-h-12 rounded-xl bg-[var(--primary)] px-4 py-3 font-semibold text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
-              Confirmar venta
+              {isSavingSale ? "Guardando..." : "Confirmar venta"}
             </button>
           </div>
         </form>
@@ -938,6 +1023,54 @@ export default function PuntoVenta() {
               className="min-h-11 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
             >
               Eliminar
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={isClearSalesModalOpen}
+        dismissible={!isClearingSales}
+        onRequestClose={() => {
+          if (!isClearingSales) setIsClearSalesModalOpen(false);
+        }}
+        aria-labelledby="clear-sales-title"
+        aria-describedby="clear-sales-description"
+        className="w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[var(--input-border)] bg-[var(--card-bg)] p-0 text-[var(--foreground)] shadow-2xl"
+      >
+        <div className="p-5">
+          <h2 id="clear-sales-title" className="text-lg font-bold">
+            ¿Limpiar ventas guardadas?
+          </h2>
+          <p
+            id="clear-sales-description"
+            className="mt-2 text-sm text-[var(--muted-foreground)]"
+          >
+            Se eliminará todo el historial de ventas de este dispositivo. Esta
+            acción no se puede deshacer.
+          </p>
+          {salesError ? (
+            <p role="alert" className="mt-3 text-sm font-medium text-red-600">
+              {salesError}
+            </p>
+          ) : null}
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              autoFocus
+              disabled={isClearingSales}
+              onClick={() => setIsClearSalesModalOpen(false)}
+              className="min-h-11 rounded-lg border border-[var(--input-border)] px-3 py-2 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/20 disabled:cursor-wait disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={isClearingSales}
+              onClick={handleClearSales}
+              className="min-h-11 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-wait disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            >
+              {isClearingSales ? "Limpiando..." : "Limpiar ventas"}
             </button>
           </div>
         </div>
