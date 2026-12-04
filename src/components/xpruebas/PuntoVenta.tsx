@@ -1,0 +1,916 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  BadgeDollarSign,
+  Banknote,
+  CreditCard,
+  PackageSearch,
+  Plus,
+  ReceiptText,
+  Search,
+  ShoppingCart,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
+
+import { ModalDialog } from "@/components/ui/ModalDialog";
+import {
+  addPuntoVentaProduct,
+  getPuntoVentaProducts,
+} from "@/services/puntoVentaProductsDb";
+
+export interface CatalogProduct {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface CartItem extends CatalogProduct {
+  quantity: number;
+}
+
+const CURRENCY_FORMATTER = new Intl.NumberFormat("es-CR", {
+  style: "currency",
+  currency: "CRC",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+export function calculateCartTotal(items: CartItem[]): number {
+  return items.reduce(
+    (total, item) => total + item.price * item.quantity,
+    0,
+  );
+}
+
+export function addProductToCart(
+  items: CartItem[],
+  product: CatalogProduct,
+  quantity: number,
+): CartItem[] {
+  const safeQuantity =
+    Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
+  const existingItem = items.find((item) => item.id === product.id);
+
+  if (!existingItem) {
+    return [...items, { ...product, quantity: safeQuantity }];
+  }
+
+  return items.map((item) =>
+    item.id === product.id
+      ? { ...item, quantity: item.quantity + safeQuantity }
+      : item,
+  );
+}
+
+export function removeCartItem(
+  items: CartItem[],
+  productId: string,
+): CartItem[] {
+  return items.filter((item) => item.id !== productId);
+}
+
+type SaleType = "cash" | "credit";
+
+interface CompletedSale {
+  id: string;
+  customer: string;
+  saleType: SaleType;
+  items: CartItem[];
+  total: number;
+  received: number;
+  change: number;
+  createdAt: string;
+}
+
+export default function PuntoVenta() {
+  const [customer, setCustomer] = useState("");
+  const [saleType, setSaleType] = useState<SaleType>("cash");
+  const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(true);
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [status, setStatus] = useState("");
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [newProductName, setNewProductName] = useState("");
+  const [newProductPrice, setNewProductPrice] = useState("");
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [productFormError, setProductFormError] = useState("");
+  const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [amountReceived, setAmountReceived] = useState("");
+  const [paymentError, setPaymentError] = useState("");
+  const [completedSales, setCompletedSales] = useState<CompletedSale[]>([]);
+
+  useEffect(() => {
+    let isActive = true;
+
+    getPuntoVentaProducts()
+      .then((products) => {
+        if (!isActive) return;
+        setCatalog(products);
+        setSelectedProductId((currentId) =>
+          products.some((product) => product.id === currentId)
+            ? currentId
+            : (products[0]?.id ?? ""),
+        );
+      })
+      .catch(() => {
+        if (!isActive) return;
+        setStatus("No se pudo cargar el catálogo local de productos.");
+      })
+      .finally(() => {
+        if (isActive) setIsCatalogLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  const selectedProduct = catalog.find(
+    (product) => product.id === selectedProductId,
+  );
+  const total = useMemo(() => calculateCartTotal(cart), [cart]);
+  const formattedTotal = CURRENCY_FORMATTER.format(total);
+  const completedSalesTotal = useMemo(
+    () => completedSales.reduce((sum, sale) => sum + sale.total, 0),
+    [completedSales],
+  );
+  const changeDue = Math.max(0, (Number(amountReceived) || 0) - total);
+
+  const resetProductForm = () => {
+    setNewProductName("");
+    setNewProductPrice("");
+    setProductFormError("");
+  };
+
+  const closeProductModal = () => {
+    if (isSavingProduct) return;
+    setIsProductModalOpen(false);
+    resetProductForm();
+  };
+
+  const handleSaveProduct = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const price = Number(newProductPrice);
+
+    if (!newProductName.trim()) {
+      setProductFormError("Ingresa el nombre del producto.");
+      return;
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      setProductFormError("Ingresa un precio mayor que cero.");
+      return;
+    }
+
+    setIsSavingProduct(true);
+    setProductFormError("");
+    try {
+      const product = await addPuntoVentaProduct({
+        name: newProductName,
+        price,
+      });
+      setCatalog((currentCatalog) => [...currentCatalog, product]);
+      setSelectedProductId(product.id);
+      setStatus(`${product.name} guardado en el catálogo local.`);
+      setIsProductModalOpen(false);
+      resetProductForm();
+    } catch (error) {
+      setProductFormError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo guardar el producto.",
+      );
+    } finally {
+      setIsSavingProduct(false);
+    }
+  };
+
+  const handleAddProduct = () => {
+    if (!selectedProduct) {
+      setStatus("Crea un producto local antes de agregarlo a la venta.");
+      return;
+    }
+
+    setCart((currentCart) =>
+      addProductToCart(currentCart, selectedProduct, quantity),
+    );
+    setQuantity(1);
+    setStatus(`${selectedProduct.name} agregado a la venta.`);
+  };
+
+  const handleRemoveProduct = (productId: string, productName: string) => {
+    setCart((currentCart) => removeCartItem(currentCart, productId));
+    setStatus(`${productName} eliminado de la venta.`);
+  };
+
+  const handleInvoice = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (cart.length === 0) {
+      setStatus("Agrega al menos un producto antes de facturar.");
+      return;
+    }
+
+    setAmountReceived(total.toFixed(2));
+    setPaymentError("");
+    setIsInvoiceModalOpen(true);
+  };
+
+  const closeInvoiceModal = () => {
+    setIsInvoiceModalOpen(false);
+    setPaymentError("");
+  };
+
+  const handleConfirmInvoice = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const received = saleType === "cash" ? Number(amountReceived) : 0;
+    if (saleType === "cash" && (!Number.isFinite(received) || received < total)) {
+      setPaymentError("El monto recibido debe ser igual o mayor al total.");
+      return;
+    }
+
+    const customerName = customer.trim() || "Cliente general";
+    const saleTypeLabel = saleType === "cash" ? "Contado" : "Crédito";
+    const sale: CompletedSale = {
+      id: `${Date.now()}-${completedSales.length}`,
+      customer: customerName,
+      saleType,
+      items: cart.map((item) => ({ ...item })),
+      total,
+      received,
+      change: saleType === "cash" ? received - total : 0,
+      createdAt: new Date().toISOString(),
+    };
+
+    setCompletedSales((sales) => [sale, ...sales]);
+    setStatus(
+      `Factura preparada para ${customerName}: ${saleTypeLabel}, ${formattedTotal}. Demostración sin persistencia.`,
+    );
+    setCart([]);
+    setCustomer("");
+    setAmountReceived("");
+    setIsInvoiceModalOpen(false);
+    setPaymentError("");
+  };
+
+  return (
+    <section
+      aria-labelledby="point-of-sale-title"
+      className="w-full px-4 py-6 sm:px-6 sm:py-8"
+    >
+      <div className="mx-auto w-full max-w-7xl">
+        <div className="mb-6 flex items-center gap-4">
+          <div
+            aria-hidden="true"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-white shadow-lg"
+          >
+            <ShoppingCart className="h-6 w-6" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1
+                id="point-of-sale-title"
+                className="text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl"
+              >
+                Punto de venta
+              </h1>
+              <button
+                type="button"
+                aria-label="Agregar producto local"
+                title="Agregar producto local"
+                onClick={() => setIsProductModalOpen(true)}
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-white shadow-md transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              >
+                <Plus aria-hidden="true" className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+              Catálogo guardado localmente en este dispositivo.
+            </p>
+          </div>
+        </div>
+
+        <form
+          aria-labelledby="point-of-sale-title"
+          onSubmit={handleInvoice}
+          className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]"
+        >
+          <div className="min-w-0 space-y-5">
+            <div className="grid gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:grid-cols-[1.1fr_1fr] md:p-6">
+              <div>
+                <label
+                  htmlFor="pos-customer"
+                  className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                >
+                  Cliente
+                </label>
+                <div className="relative">
+                  <UserRound
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--muted-foreground)]"
+                  />
+                  <input
+                    id="pos-customer"
+                    name="customer"
+                    type="text"
+                    autoComplete="name"
+                    value={customer}
+                    onChange={(event) => setCustomer(event.target.value)}
+                    placeholder="Ingrese nombre del cliente..."
+                    className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] py-3 pl-11 pr-4 text-base text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  />
+                </div>
+              </div>
+
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-[var(--foreground)]">
+                  Tipo de venta
+                </legend>
+                <div className="grid min-h-12 grid-cols-2 rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] p-1">
+                  <div>
+                    <input
+                      id="sale-type-cash"
+                      className="peer sr-only"
+                      type="radio"
+                      name="saleType"
+                      value="cash"
+                      checked={saleType === "cash"}
+                      onChange={() => setSaleType("cash")}
+                    />
+                    <label
+                      htmlFor="sale-type-cash"
+                      className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--muted-foreground)] transition-colors peer-checked:bg-[var(--primary)] peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--primary)]"
+                    >
+                      <Banknote aria-hidden="true" className="h-4 w-4" />
+                      Contado
+                    </label>
+                  </div>
+                  <div>
+                    <input
+                      id="sale-type-credit"
+                      className="peer sr-only"
+                      type="radio"
+                      name="saleType"
+                      value="credit"
+                      checked={saleType === "credit"}
+                      onChange={() => setSaleType("credit")}
+                    />
+                    <label
+                      htmlFor="sale-type-credit"
+                      className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--muted-foreground)] transition-colors peer-checked:bg-[var(--primary)] peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--primary)]"
+                    >
+                      <CreditCard aria-hidden="true" className="h-4 w-4" />
+                      Crédito
+                    </label>
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:p-6">
+              <div className="mb-5 flex items-center gap-3">
+                <PackageSearch
+                  aria-hidden="true"
+                  className="h-6 w-6 text-[var(--primary)]"
+                />
+                <h2 className="text-xl font-bold text-[var(--foreground)]">
+                  Agregar producto
+                </h2>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(13rem,2fr)_minmax(7rem,0.65fr)_minmax(8rem,0.8fr)_auto] xl:items-end">
+                <div>
+                  <label
+                    htmlFor="pos-product"
+                    className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                  >
+                    Producto
+                  </label>
+                  <div className="relative">
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--muted-foreground)]"
+                    />
+                    <select
+                      id="pos-product"
+                      name="product"
+                      value={selectedProductId}
+                      disabled={isCatalogLoading || catalog.length === 0}
+                      onChange={(event) =>
+                        setSelectedProductId(event.target.value)
+                      }
+                      className="min-h-12 w-full appearance-none rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] py-3 pl-11 pr-9 text-base text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    >
+                      {catalog.length === 0 ? (
+                        <option value="">
+                          {isCatalogLoading
+                            ? "Cargando catálogo..."
+                            : "Sin productos registrados"}
+                        </option>
+                      ) : (
+                        catalog.map((product) => (
+                          <option key={product.id} value={product.id}>
+                            {product.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pos-quantity"
+                    className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                  >
+                    Cantidad
+                  </label>
+                  <input
+                    id="pos-quantity"
+                    name="quantity"
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={quantity}
+                    onChange={(event) =>
+                      setQuantity(Math.max(1, Number(event.target.value) || 1))
+                    }
+                    className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pos-price"
+                    className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                  >
+                    Precio
+                  </label>
+                  <input
+                    id="pos-price"
+                    name="price"
+                    type="text"
+                    readOnly
+                    value={CURRENCY_FORMATTER.format(
+                      selectedProduct?.price ?? 0,
+                    )}
+                    className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base font-semibold text-[var(--foreground)]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!selectedProduct || isCatalogLoading}
+                  onClick={handleAddProduct}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--button-bg)] px-5 py-3 font-semibold text-[var(--button-text)] transition-colors hover:bg-[var(--button-hover)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:col-span-2 xl:col-span-1"
+                >
+                  <Plus aria-hidden="true" className="h-5 w-5" />
+                  Agregar producto
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-3 shadow-xl shadow-slate-950/5 sm:p-5">
+              {cart.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+                  No hay productos en la venta.
+                </p>
+              ) : (
+                <>
+                  <div
+                    aria-label="Productos agregados a la venta en móvil"
+                    className="space-y-2 sm:hidden"
+                  >
+                    {cart.map((item) => (
+                      <article
+                        key={item.id}
+                        aria-label={item.name}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--input-bg)] p-3"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="min-w-0 break-words font-semibold text-[var(--foreground)]">
+                            {item.name}
+                          </h3>
+                          <button
+                            type="button"
+                            aria-label={`Eliminar ${item.name}`}
+                            onClick={() =>
+                              handleRemoveProduct(item.id, item.name)
+                            }
+                            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                          >
+                            <Trash2 aria-hidden="true" className="h-5 w-5" />
+                          </button>
+                        </div>
+                        <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                          <div>
+                            <dt className="text-[var(--muted-foreground)]">
+                              Cantidad
+                            </dt>
+                            <dd className="mt-0.5 font-semibold text-[var(--foreground)] tabular-nums">
+                              {item.quantity}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[var(--muted-foreground)]">
+                              Precio
+                            </dt>
+                            <dd className="mt-0.5 font-semibold text-[var(--foreground)] tabular-nums">
+                              {CURRENCY_FORMATTER.format(item.price)}
+                            </dd>
+                          </div>
+                          <div className="text-right">
+                            <dt className="text-[var(--muted-foreground)]">
+                              Subtotal
+                            </dt>
+                            <dd className="mt-0.5 font-bold text-[var(--foreground)] tabular-nums">
+                              {CURRENCY_FORMATTER.format(
+                                item.price * item.quantity,
+                              )}
+                            </dd>
+                          </div>
+                        </dl>
+                      </article>
+                    ))}
+                  </div>
+
+                  <div
+                    role="region"
+                    aria-labelledby="cart-caption"
+                    tabIndex={0}
+                    className="hidden max-w-full overflow-x-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:block"
+                  >
+                    <table className="w-full min-w-[40rem] border-separate border-spacing-0 text-left">
+                      <caption id="cart-caption" className="sr-only">
+                        Productos agregados a la venta
+                      </caption>
+                      <thead className="bg-[var(--muted)] text-sm text-[var(--foreground)]">
+                        <tr>
+                          <th scope="col" className="rounded-l-xl px-4 py-3 font-semibold">
+                            Producto
+                          </th>
+                          <th scope="col" className="px-4 py-3 text-center font-semibold">
+                            Cantidad
+                          </th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">
+                            Precio
+                          </th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">
+                            Subtotal
+                          </th>
+                          <th scope="col" className="rounded-r-xl px-4 py-3 text-center font-semibold">
+                            Acciones
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cart.map((item) => (
+                          <tr key={item.id} className="text-[var(--foreground)]">
+                            <th
+                              scope="row"
+                              className="border-b border-[var(--border)] px-4 py-4 font-semibold"
+                            >
+                              {item.name}
+                            </th>
+                            <td className="border-b border-[var(--border)] px-4 py-4 text-center">
+                              {item.quantity}
+                            </td>
+                            <td className="border-b border-[var(--border)] px-4 py-4 text-right tabular-nums">
+                              {CURRENCY_FORMATTER.format(item.price)}
+                            </td>
+                            <td className="border-b border-[var(--border)] px-4 py-4 text-right font-semibold tabular-nums">
+                              {CURRENCY_FORMATTER.format(
+                                item.price * item.quantity,
+                              )}
+                            </td>
+                            <td className="border-b border-[var(--border)] px-4 py-3 text-center">
+                              <button
+                                type="button"
+                                aria-label={`Eliminar ${item.name}`}
+                                onClick={() =>
+                                  handleRemoveProduct(item.id, item.name)
+                                }
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                              >
+                                <Trash2 aria-hidden="true" className="h-5 w-5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          <aside className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 lg:sticky lg:top-6 lg:p-6">
+            <div className="rounded-2xl border border-blue-500/15 bg-gradient-to-br from-cyan-500/10 via-blue-500/10 to-indigo-500/10 p-6">
+              <div className="flex items-center gap-3 text-[var(--foreground)]">
+                <BadgeDollarSign
+                  aria-hidden="true"
+                  className="h-6 w-6 text-[var(--primary)]"
+                />
+                <h2 className="text-xl font-bold">Total</h2>
+              </div>
+              <output
+                name="total"
+                aria-label="Total de la venta"
+                className="mt-5 block break-words text-4xl font-black tracking-tight text-[var(--foreground)] tabular-nums sm:text-5xl"
+              >
+                {formattedTotal}
+              </output>
+              <p className="mt-3 text-sm text-[var(--muted-foreground)]">
+                {cart.length} {cart.length === 1 ? "producto" : "productos"} en
+                la venta
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              className="mt-5 flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-[var(--primary)] px-5 py-4 text-lg font-bold text-white shadow-lg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              <ReceiptText aria-hidden="true" className="h-6 w-6" />
+              <span>Facturar</span>
+              <span className="text-sm font-semibold opacity-80">
+                {formattedTotal}
+              </span>
+            </button>
+
+            <div className="mt-5 flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] p-4">
+              <Banknote
+                aria-hidden="true"
+                className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
+              />
+              <p className="text-sm leading-6 text-[var(--muted-foreground)]">
+                Esta pantalla es una demostración local. Facturar no guarda ni
+                envía información.
+              </p>
+            </div>
+
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-4 min-h-12 text-sm leading-6 text-[var(--foreground)]"
+            >
+              {status}
+            </p>
+          </aside>
+        </form>
+
+        <section
+          aria-labelledby="completed-sales-title"
+          className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:p-6"
+        >
+          <details>
+            <summary
+              id="completed-sales-title"
+              className="cursor-pointer text-lg font-bold text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--primary)]"
+            >
+              Ventas realizadas ({completedSales.length})
+            </summary>
+            {completedSales.length === 0 ? (
+              <p className="mt-4 text-sm text-[var(--muted-foreground)]">
+                Aún no hay ventas realizadas en esta sesión.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y divide-[var(--border)]">
+                {completedSales.map((sale) => (
+                  <li key={sale.id} className="py-4 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <h3 className="font-semibold text-[var(--foreground)]">
+                        {sale.customer} · {sale.saleType === "cash" ? "Contado" : "Crédito"}
+                      </h3>
+                      <time
+                        dateTime={sale.createdAt}
+                        className="text-sm text-[var(--muted-foreground)]"
+                      >
+                        {new Date(sale.createdAt).toLocaleString("es-CR")}
+                      </time>
+                    </div>
+                    <ul className="mt-2 space-y-1 text-sm text-[var(--muted-foreground)]">
+                      {sale.items.map((item) => (
+                        <li key={item.id}>
+                          {item.quantity} × {item.name} —{" "}
+                          {CURRENCY_FORMATTER.format(item.price * item.quantity)}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+                      <span className="font-semibold text-[var(--foreground)]">
+                        Total: {CURRENCY_FORMATTER.format(sale.total)}
+                      </span>
+                      {sale.saleType === "cash" ? (
+                        <span className="text-[var(--muted-foreground)]">
+                          Recibido: {CURRENCY_FORMATTER.format(sale.received)} ·
+                          Vuelto: {CURRENCY_FORMATTER.format(sale.change)}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--muted-foreground)]">
+                          Pendiente: {CURRENCY_FORMATTER.format(sale.total)}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+          <p className="mt-5 border-t border-[var(--border)] pt-4 text-right text-lg font-bold text-[var(--foreground)]">
+            Total de ventas: {CURRENCY_FORMATTER.format(completedSalesTotal)}
+          </p>
+        </section>
+      </div>
+
+      <ModalDialog
+        open={isInvoiceModalOpen}
+        onRequestClose={closeInvoiceModal}
+        aria-labelledby="invoice-confirmation-title"
+        aria-describedby="invoice-confirmation-description"
+        className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-0 text-[var(--foreground)] shadow-2xl"
+      >
+        <form onSubmit={handleConfirmInvoice} className="p-5 sm:p-6">
+          <h2 id="invoice-confirmation-title" className="text-xl font-bold">
+            Confirmar venta
+          </h2>
+          <p
+            id="invoice-confirmation-description"
+            className="mt-1 text-sm text-[var(--muted-foreground)]"
+          >
+            Total a pagar: {formattedTotal}
+          </p>
+
+          {saleType === "cash" ? (
+            <div className="mt-5">
+              <label
+                htmlFor="pos-amount-received"
+                className="mb-2 block text-sm font-semibold"
+              >
+                Monto recibido
+              </label>
+              <input
+                id="pos-amount-received"
+                name="amountReceived"
+                type="number"
+                min={total}
+                step="0.01"
+                inputMode="decimal"
+                required
+                autoFocus
+                value={amountReceived}
+                onChange={(event) => {
+                  setAmountReceived(event.target.value);
+                  setPaymentError("");
+                }}
+                aria-describedby="pos-change-due"
+                aria-invalid={paymentError ? true : undefined}
+                className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              />
+              <p
+                id="pos-change-due"
+                aria-live="polite"
+                className="mt-3 text-sm font-semibold"
+              >
+                Vuelto: {CURRENCY_FORMATTER.format(changeDue)}
+              </p>
+              {paymentError ? (
+                <p role="alert" className="mt-2 text-sm font-medium text-red-600">
+                  {paymentError}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="mt-5 rounded-xl bg-[var(--input-bg)] p-4 text-sm text-[var(--muted-foreground)]">
+              Venta a crédito: el monto queda pendiente y no se calcula vuelto.
+            </p>
+          )}
+
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={closeInvoiceModal}
+              className="min-h-12 rounded-xl border border-[var(--border)] px-4 py-3 font-semibold transition hover:bg-[var(--muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-12 rounded-xl bg-[var(--primary)] px-4 py-3 font-semibold text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              Confirmar venta
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={isProductModalOpen}
+        dismissible={!isSavingProduct}
+        onRequestClose={closeProductModal}
+        aria-labelledby="new-product-title"
+        aria-describedby="new-product-description"
+        className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-0 text-[var(--foreground)] shadow-2xl"
+      >
+        <form onSubmit={handleSaveProduct} className="p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 id="new-product-title" className="text-xl font-bold">
+                Nuevo producto
+              </h2>
+              <p
+                id="new-product-description"
+                className="mt-1 text-sm text-[var(--muted-foreground)]"
+              >
+                Se guardará localmente en este dispositivo.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar"
+              disabled={isSavingProduct}
+              onClick={closeProductModal}
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:cursor-wait disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              <X aria-hidden="true" className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <div>
+              <label
+                htmlFor="new-product-name"
+                className="mb-2 block text-sm font-semibold"
+              >
+                Nombre del producto
+              </label>
+              <input
+                id="new-product-name"
+                name="productName"
+                type="text"
+                required
+                maxLength={120}
+                autoFocus
+                autoComplete="off"
+                value={newProductName}
+                onChange={(event) => setNewProductName(event.target.value)}
+                className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-product-price"
+                className="mb-2 block text-sm font-semibold"
+              >
+                Precio del producto
+              </label>
+              <input
+                id="new-product-price"
+                name="productPrice"
+                type="number"
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
+                required
+                value={newProductPrice}
+                onChange={(event) => setNewProductPrice(event.target.value)}
+                className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              />
+            </div>
+          </div>
+
+          {productFormError ? (
+            <p role="alert" className="mt-4 text-sm font-medium text-red-600">
+              {productFormError}
+            </p>
+          ) : null}
+
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={isSavingProduct}
+              onClick={closeProductModal}
+              className="min-h-12 rounded-xl border border-[var(--border)] px-4 py-3 font-semibold transition hover:bg-[var(--muted)] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingProduct}
+              className="min-h-12 rounded-xl bg-[var(--primary)] px-4 py-3 font-semibold text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              {isSavingProduct ? "Guardando..." : "Guardar producto"}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+    </section>
+  );
+}

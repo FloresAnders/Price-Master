@@ -2,6 +2,7 @@ const PUBLIC_ROUTES = new Set([
   "/home",
   "/reset-password",
   "/pruebas",
+  "/puntoventa",
   "/device-link",
   "/about",
   "/privacy/gmail-sinpe",
