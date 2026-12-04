@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   BadgeDollarSign,
   Banknote,
   CreditCard,
+  Minus,
   PackageSearch,
   Plus,
   ReceiptText,
@@ -37,12 +38,47 @@ const CURRENCY_FORMATTER = new Intl.NumberFormat("es-CR", {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
+const INPUT_INTEGER_FORMATTER = new Intl.NumberFormat("es-CR", {
+  maximumFractionDigits: 0,
+});
+const FORM_CONTROL_CLASS_NAME =
+  "h-11 w-full rounded-lg border border-[var(--input-border)] bg-[var(--card-bg)] text-base text-[var(--foreground)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--card-bg)] sm:text-sm";
+
+function sanitizeCRCInput(value: string): string {
+  const stripped = value.replace(/\s/g, "").replace(/[^\d.,]/g, "");
+  const decimalIndex = Math.max(
+    stripped.lastIndexOf(","),
+    stripped.lastIndexOf("."),
+  );
+  if (decimalIndex === -1) return stripped.replace(/[.,]/g, "");
+
+  const integerPart = stripped.slice(0, decimalIndex).replace(/[.,]/g, "");
+  const fractionPart = stripped
+    .slice(decimalIndex + 1)
+    .replace(/[.,]/g, "")
+    .slice(0, 2);
+  return fractionPart.length > 0
+    ? `${integerPart}.${fractionPart}`
+    : `${integerPart}.`;
+}
+
+function formatCRCInput(value: string): string {
+  if (!value) return "";
+  const normalized = sanitizeCRCInput(value);
+  const [integerPart, fractionPart] = normalized.split(".");
+  const formattedInteger = INPUT_INTEGER_FORMATTER.format(
+    Number(integerPart || "0"),
+  );
+  const suffix = normalized.includes(".") ? `,${fractionPart ?? ""}` : "";
+  return `₡ ${formattedInteger}${suffix}`;
+}
 
 export function calculateCartTotal(items: CartItem[]): number {
-  return items.reduce(
-    (total, item) => total + item.price * item.quantity,
+  const total = items.reduce(
+    (sum, item) => sum + item.price * item.quantity,
     0,
   );
+  return Math.round((total + Number.EPSILON) * 100) / 100;
 }
 
 export function addProductToCart(
@@ -103,6 +139,8 @@ export default function PuntoVenta() {
   const [amountReceived, setAmountReceived] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [completedSales, setCompletedSales] = useState<CompletedSale[]>([]);
+  const [pendingRemoval, setPendingRemoval] = useState<CartItem | null>(null);
+  const paymentInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let isActive = true;
@@ -139,7 +177,7 @@ export default function PuntoVenta() {
     () => completedSales.reduce((sum, sale) => sum + sale.total, 0),
     [completedSales],
   );
-  const changeDue = Math.max(0, (Number(amountReceived) || 0) - total);
+  const changeDue = (Number(amountReceived) || 0) - total;
 
   const resetProductForm = () => {
     setNewProductName("");
@@ -202,10 +240,60 @@ export default function PuntoVenta() {
     setStatus(`${selectedProduct.name} agregado a la venta.`);
   };
 
-  const handleRemoveProduct = (productId: string, productName: string) => {
-    setCart((currentCart) => removeCartItem(currentCart, productId));
-    setStatus(`${productName} eliminado de la venta.`);
+  const handleRemoveProduct = (productId: string) => {
+    const item = cart.find((cartItem) => cartItem.id === productId);
+    if (item) setPendingRemoval(item);
   };
+
+  const handleAdjustCartQuantity = (item: CartItem, change: number) => {
+    const nextQuantity = item.quantity + change;
+    if (nextQuantity <= 0) {
+      setPendingRemoval(item);
+      return;
+    }
+
+    setCart((currentCart) =>
+      currentCart.map((cartItem) =>
+        cartItem.id === item.id
+          ? { ...cartItem, quantity: nextQuantity }
+          : cartItem,
+      ),
+    );
+    setStatus(`Cantidad de ${item.name}: ${nextQuantity}.`);
+  };
+
+  const confirmRemoveProduct = () => {
+    if (!pendingRemoval) return;
+    setCart((currentCart) =>
+      removeCartItem(currentCart, pendingRemoval.id),
+    );
+    setStatus(`${pendingRemoval.name} eliminado de la venta.`);
+    setPendingRemoval(null);
+  };
+
+  const renderQuantityControls = (item: CartItem) => (
+    <div className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        aria-label={`Disminuir cantidad de ${item.name}`}
+        onClick={() => handleAdjustCartQuantity(item, -1)}
+        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-[var(--input-border)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+      >
+        <Minus aria-hidden="true" className="h-4 w-4" />
+      </button>
+      <span className="min-w-6 text-center font-semibold tabular-nums text-[var(--foreground)]">
+        {item.quantity}
+      </span>
+      <button
+        type="button"
+        aria-label={`Aumentar cantidad de ${item.name}`}
+        onClick={() => handleAdjustCartQuantity(item, 1)}
+        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-[var(--input-border)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+      >
+        <Plus aria-hidden="true" className="h-4 w-4" />
+      </button>
+    </div>
+  );
 
   const handleInvoice = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -215,7 +303,7 @@ export default function PuntoVenta() {
       return;
     }
 
-    setAmountReceived(total.toFixed(2));
+    setAmountReceived(String(total));
     setPaymentError("");
     setIsInvoiceModalOpen(true);
   };
@@ -230,7 +318,8 @@ export default function PuntoVenta() {
 
     const received = saleType === "cash" ? Number(amountReceived) : 0;
     if (saleType === "cash" && (!Number.isFinite(received) || received < total)) {
-      setPaymentError("El monto recibido debe ser igual o mayor al total.");
+      setPaymentError("El monto pagado debe ser igual o mayor al total.");
+      paymentInputRef.current?.focus();
       return;
     }
 
@@ -322,7 +411,7 @@ export default function PuntoVenta() {
                     value={customer}
                     onChange={(event) => setCustomer(event.target.value)}
                     placeholder="Ingrese nombre del cliente..."
-                    className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] py-3 pl-11 pr-4 text-base text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className={`${FORM_CONTROL_CLASS_NAME} py-2 pl-11 pr-3 placeholder:text-[var(--muted-foreground)]`}
                   />
                 </div>
               </div>
@@ -404,7 +493,7 @@ export default function PuntoVenta() {
                       onChange={(event) =>
                         setSelectedProductId(event.target.value)
                       }
-                      className="min-h-12 w-full appearance-none rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] py-3 pl-11 pr-9 text-base text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                      className={`${FORM_CONTROL_CLASS_NAME} appearance-none py-2 pl-11 pr-9 disabled:cursor-not-allowed disabled:opacity-60`}
                     >
                       {catalog.length === 0 ? (
                         <option value="">
@@ -441,7 +530,7 @@ export default function PuntoVenta() {
                     onChange={(event) =>
                       setQuantity(Math.max(1, Number(event.target.value) || 1))
                     }
-                    className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2`}
                   />
                 </div>
 
@@ -457,10 +546,8 @@ export default function PuntoVenta() {
                     name="price"
                     type="text"
                     readOnly
-                    value={CURRENCY_FORMATTER.format(
-                      selectedProduct?.price ?? 0,
-                    )}
-                    className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base font-semibold text-[var(--foreground)]"
+                    value={CURRENCY_FORMATTER.format(selectedProduct?.price ?? 0)}
+                    className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2 font-semibold`}
                   />
                 </div>
 
@@ -500,21 +587,19 @@ export default function PuntoVenta() {
                           <button
                             type="button"
                             aria-label={`Eliminar ${item.name}`}
-                            onClick={() =>
-                              handleRemoveProduct(item.id, item.name)
-                            }
+                            onClick={() => handleRemoveProduct(item.id)}
                             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                           >
                             <Trash2 aria-hidden="true" className="h-5 w-5" />
                           </button>
                         </div>
-                        <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                          <div>
+                        <dl className="mt-2 grid grid-cols-2 gap-3 text-xs">
+                          <div className="col-span-2 flex items-center justify-between gap-2">
                             <dt className="text-[var(--muted-foreground)]">
                               Cantidad
                             </dt>
-                            <dd className="mt-0.5 font-semibold text-[var(--foreground)] tabular-nums">
-                              {item.quantity}
+                            <dd>
+                              {renderQuantityControls(item)}
                             </dd>
                           </div>
                           <div>
@@ -579,7 +664,7 @@ export default function PuntoVenta() {
                               {item.name}
                             </th>
                             <td className="border-b border-[var(--border)] px-4 py-4 text-center">
-                              {item.quantity}
+                              {renderQuantityControls(item)}
                             </td>
                             <td className="border-b border-[var(--border)] px-4 py-4 text-right tabular-nums">
                               {CURRENCY_FORMATTER.format(item.price)}
@@ -593,9 +678,7 @@ export default function PuntoVenta() {
                               <button
                                 type="button"
                                 aria-label={`Eliminar ${item.name}`}
-                                onClick={() =>
-                                  handleRemoveProduct(item.id, item.name)
-                                }
+                                onClick={() => handleRemoveProduct(item.id)}
                                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                               >
                                 <Trash2 aria-hidden="true" className="h-5 w-5" />
@@ -753,35 +836,48 @@ export default function PuntoVenta() {
                 htmlFor="pos-amount-received"
                 className="mb-2 block text-sm font-semibold"
               >
-                Monto recibido
+                Monto pagado
               </label>
               <input
                 id="pos-amount-received"
                 name="amountReceived"
-                type="number"
-                min={total}
-                step="0.01"
+                type="text"
                 inputMode="decimal"
                 required
                 autoFocus
-                value={amountReceived}
+                ref={paymentInputRef}
+                value={formatCRCInput(amountReceived)}
+                onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => {
-                  setAmountReceived(event.target.value);
+                  setAmountReceived(sanitizeCRCInput(event.target.value));
                   setPaymentError("");
                 }}
-                aria-describedby="pos-change-due"
+                aria-describedby={
+                  paymentError
+                    ? "pos-change-due pos-payment-error"
+                    : "pos-change-due"
+                }
                 aria-invalid={paymentError ? true : undefined}
-                className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2 tabular-nums`}
               />
-              <p
+              <div
                 id="pos-change-due"
                 aria-live="polite"
-                className="mt-3 text-sm font-semibold"
+                className="mt-4 rounded-xl border border-[var(--input-border)] bg-[var(--muted)]/10 px-4 py-4"
               >
-                Vuelto: {CURRENCY_FORMATTER.format(changeDue)}
-              </p>
+                <span className="block text-sm font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                  Vuelto
+                </span>
+                <output className="mt-1 block break-words text-4xl font-black tabular-nums text-[var(--foreground)] sm:text-5xl">
+                  {CURRENCY_FORMATTER.format(changeDue)}
+                </output>
+              </div>
               {paymentError ? (
-                <p role="alert" className="mt-2 text-sm font-medium text-red-600">
+                <p
+                  id="pos-payment-error"
+                  role="alert"
+                  className="mt-2 text-sm font-medium text-red-600"
+                >
                   {paymentError}
                 </p>
               ) : null}
@@ -808,6 +904,43 @@ export default function PuntoVenta() {
             </button>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={pendingRemoval !== null}
+        onRequestClose={() => setPendingRemoval(null)}
+        aria-labelledby="remove-product-title"
+        aria-describedby="remove-product-description"
+        className="w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[var(--input-border)] bg-[var(--card-bg)] p-0 text-[var(--foreground)] shadow-2xl"
+      >
+        <div className="p-5">
+          <h2 id="remove-product-title" className="text-lg font-bold">
+            ¿Eliminar producto?
+          </h2>
+          <p
+            id="remove-product-description"
+            className="mt-2 text-sm text-[var(--muted-foreground)]"
+          >
+            {pendingRemoval?.name} se quitará de la venta.
+          </p>
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setPendingRemoval(null)}
+              className="min-h-11 rounded-lg border border-[var(--input-border)] px-3 py-2 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={confirmRemoveProduct}
+              className="min-h-11 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            >
+              Eliminar
+            </button>
+          </div>
+        </div>
       </ModalDialog>
 
       <ModalDialog
@@ -860,7 +993,7 @@ export default function PuntoVenta() {
                 autoComplete="off"
                 value={newProductName}
                 onChange={(event) => setNewProductName(event.target.value)}
-                className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2`}
               />
             </div>
 
@@ -874,14 +1007,14 @@ export default function PuntoVenta() {
               <input
                 id="new-product-price"
                 name="productPrice"
-                type="number"
-                min="0.01"
-                step="0.01"
+                type="text"
                 inputMode="decimal"
                 required
-                value={newProductPrice}
-                onChange={(event) => setNewProductPrice(event.target.value)}
-                className="min-h-12 w-full rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                value={formatCRCInput(newProductPrice)}
+                onChange={(event) =>
+                  setNewProductPrice(sanitizeCRCInput(event.target.value))
+                }
+                className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2 tabular-nums`}
               />
             </div>
           </div>
