@@ -80,6 +80,7 @@ import PasskeyManagerModal from "../auth/PasskeyManagerModal";
 import {
   PatrioticSeptemberBadge,
   isCostaRicaIndependenceSeason,
+  useTimeMasterLogoSource,
 } from "@/components/celebraciones";
 import type { MovementAccountKey } from "@/services/movimientos-fondos";
 import { OPEN_CASH_COUNTER_EVENT } from "@/components/business/cash-counter-tabs/accountCounters";
@@ -145,6 +146,7 @@ interface HeaderProps {
 
 export default function Header({ activeTab, onTabChange }: HeaderProps) {
   const { logout, user } = useAuth();
+  const timeMasterLogoSource = useTimeMasterLogoSource();
   const {
     preferences: sessionListenerPreferences,
     loaded: sessionListenerPreferencesLoaded,
@@ -1298,7 +1300,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
                 className="lg:hidden inline-flex items-center justify-center rounded-md p-1 hover:bg-[var(--hover-bg)] transition-colors"
               >
                 <Image
-                  src="/Logos/LogoBlanco2NV.png"
+                  src={timeMasterLogoSource}
                   alt="Time Master Logo"
                   width={50}
                   height={50}
@@ -1318,7 +1320,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
                   className="flex items-center gap-3 text-xl font-bold tracking-tight text-[var(--foreground)] hover:text-[var(--tab-text-active)] transition-colors cursor-pointer bg-transparent border-none p-0"
                 >
                   <Image
-                    src="/Logos/LogoBlanco2NV.png"
+                    src={timeMasterLogoSource}
                     alt="Time Master Logo"
                     width={50}
                     height={50}
@@ -2357,7 +2359,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
             >
               <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl">
                 <Image
-                  src="/Logos/LogoBlanco2NV.png"
+                  src={timeMasterLogoSource}
                   alt="Time Master"
                   width={56}
                   height={56}

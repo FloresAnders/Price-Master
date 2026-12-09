@@ -77,6 +77,7 @@ import {
 } from "../../services/homeMenuFavoritesDb";
 import { useNetworkStatus } from "../../hooks/useNetworkStatus";
 import { INTERNET_REQUIRED_HASHES } from "../OfflineStatusOverlay";
+import { useTimeMasterLogoSource } from "@/components/celebraciones";
 
 const MAINTENANCE_TAB_STORAGE_KEY = "timemaster:maintenance-active-tab";
 const MAINTENANCE_TAB_EVENT = "timemaster:maintenance-tab-change";
@@ -315,6 +316,7 @@ function SortableHomeMenuCard({
 
 export default function HomeMenu({ currentUser }: HomeMenuProps) {
   const { isOnline } = useNetworkStatus();
+  const timeMasterLogoSource = useTimeMasterLogoSource();
   const [homeGreeting, setHomeGreeting] = useState<string>(HOME_GREETINGS[0]);
   const [hovered, setHovered] = useState(false);
   const [clickCount, setClickCount] = useState(0);
@@ -1750,7 +1752,7 @@ export default function HomeMenu({ currentUser }: HomeMenuProps) {
       />
       <div className="mb-1 flex items-center justify-center relative sm:mb-2">
         <Image
-          src="/Logos/LogoBlanco2NV.png"
+          src={timeMasterLogoSource}
           alt="Time Master logo"
           className={`h-20 w-20 transition-transform duration-300 sm:h-28 sm:w-28 ${
             hovered ? "scale-110 rotate-12" : "scale-100"

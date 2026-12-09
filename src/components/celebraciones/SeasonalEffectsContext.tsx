@@ -18,10 +18,15 @@ import {
   readSeasonalEffectsSettings,
   saveSeasonalEffectsSettings,
 } from "@/services/seasonal-effects";
+import { getNextCostaRicaMidnightTimestamp } from "./lib/costaRicaDate";
+import { resolveActiveFestivity } from "./lib/resolveActiveFestivity";
 import type {
   FestivityId,
   SeasonalEffectsSettings,
 } from "./types";
+
+const STANDARD_TIME_MASTER_LOGO = "/Logos/LogoBlanco2.png";
+const CHRISTMAS_TIME_MASTER_LOGO = "/Logos/LogoBlanco2NV.png";
 
 interface SeasonalEffectsAuth {
   authenticated: boolean;
@@ -35,6 +40,7 @@ interface SeasonalEffectsContextValue {
   loading: boolean;
   error: string | null;
   previewId: FestivityId | null;
+  activeFestivityId: FestivityId | null;
   setPreviewId: (id: FestivityId | null) => void;
   saveSettings: (settings: SeasonalEffectsSettings) => Promise<void>;
 }
@@ -68,6 +74,24 @@ export function SeasonalEffectsStateProvider({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<FestivityId | null>(null);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const refresh = () => setNow(new Date());
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const delay = Math.max(
+      1,
+      getNextCostaRicaMidnightTimestamp(now) - Date.now() + 25,
+    );
+    const timer = window.setTimeout(refresh, Math.min(2_147_000_000, delay));
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [now]);
 
   useEffect(() => {
     let active = true;
@@ -131,16 +155,22 @@ export function SeasonalEffectsStateProvider({
     [auth.authenticated, auth.ready, auth.role, auth.uid, persistSettings],
   );
 
+  const activeFestivityId = useMemo(
+    () => previewId ?? resolveActiveFestivity(now, settings)?.config.id ?? null,
+    [now, previewId, settings],
+  );
+
   const value = useMemo<SeasonalEffectsContextValue>(
     () => ({
       settings,
       loading,
       error,
       previewId,
+      activeFestivityId,
       setPreviewId,
       saveSettings,
     }),
-    [error, loading, previewId, saveSettings, settings],
+    [activeFestivityId, error, loading, previewId, saveSettings, settings],
   );
 
   return (
@@ -172,4 +202,11 @@ export function useSeasonalEffects(): SeasonalEffectsContextValue {
     throw new Error("useSeasonalEffects debe utilizarse dentro de SeasonalEffectsProvider.");
   }
   return context;
+}
+
+export function useTimeMasterLogoSource(): string {
+  const { activeFestivityId } = useSeasonalEffects();
+  return activeFestivityId === "christmas"
+    ? CHRISTMAS_TIME_MASTER_LOGO
+    : STANDARD_TIME_MASTER_LOGO;
 }

@@ -4,15 +4,16 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { NotebookText } from "lucide-react";
 import { useVersion } from "../../hooks/useVersion";
+import { useTimeMasterLogoSource } from "@/components/celebraciones";
 import ServerClock from "./ServerClock";
 import delikorLogo from "../../../public/Logos/delikor.png";
-import tmLogo from "../../../public/Logos/LogoBlanco2NV.png";
 
 const socialButtonClass =
   "flex h-11 w-11 items-center justify-center rounded-xl border border-black/10 bg-black/5 text-[var(--foreground)] transition-all duration-200 hover:-translate-y-0.5 hover:border-black/20 hover:bg-black/10 dark:border-white/10 dark:bg-white/5 dark:hover:border-white/20 dark:hover:bg-white/10";
 
 export default function Footer() {
   const { version, isLocalNewer } = useVersion();
+  const timeMasterLogoSource = useTimeMasterLogoSource();
   const [isGitHubModalOpen, setIsGitHubModalOpen] = useState(false);
   const googleSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(
     "Time Master",
@@ -46,7 +47,7 @@ export default function Footer() {
             <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left md:flex-1">
               <div className="flex items-center gap-4">
                 <Image
-                  src={tmLogo}
+                  src={timeMasterLogoSource}
                   alt="Time Master"
                   width={64}
                   height={64}
