@@ -1298,7 +1298,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
                 className="lg:hidden inline-flex items-center justify-center rounded-md p-1 hover:bg-[var(--hover-bg)] transition-colors"
               >
                 <Image
-                  src="/Logos/LogoBlanco2.png"
+                  src="/Logos/LogoBlanco2NV.png"
                   alt="Time Master Logo"
                   width={50}
                   height={50}
@@ -1318,7 +1318,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
                   className="flex items-center gap-3 text-xl font-bold tracking-tight text-[var(--foreground)] hover:text-[var(--tab-text-active)] transition-colors cursor-pointer bg-transparent border-none p-0"
                 >
                   <Image
-                    src="/Logos/LogoBlanco2.png"
+                    src="/Logos/LogoBlanco2NV.png"
                     alt="Time Master Logo"
                     width={50}
                     height={50}
@@ -2357,7 +2357,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
             >
               <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl">
                 <Image
-                  src="/Logos/LogoBlanco2.png"
+                  src="/Logos/LogoBlanco2NV.png"
                   alt="Time Master"
                   width={56}
                   height={56}

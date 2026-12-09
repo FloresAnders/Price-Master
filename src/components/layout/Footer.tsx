@@ -6,7 +6,7 @@ import { NotebookText } from "lucide-react";
 import { useVersion } from "../../hooks/useVersion";
 import ServerClock from "./ServerClock";
 import delikorLogo from "../../../public/Logos/delikor.png";
-import tmLogo from "../../../public/Logos/LogoBlanco2.png";
+import tmLogo from "../../../public/Logos/LogoBlanco2NV.png";
 
 const socialButtonClass =
   "flex h-11 w-11 items-center justify-center rounded-xl border border-black/10 bg-black/5 text-[var(--foreground)] transition-all duration-200 hover:-translate-y-0.5 hover:border-black/20 hover:bg-black/10 dark:border-white/10 dark:bg-white/5 dark:hover:border-white/20 dark:hover:bg-white/10";

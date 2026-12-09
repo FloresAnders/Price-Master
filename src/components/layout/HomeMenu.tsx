@@ -1750,7 +1750,7 @@ export default function HomeMenu({ currentUser }: HomeMenuProps) {
       />
       <div className="mb-1 flex items-center justify-center relative sm:mb-2">
         <Image
-          src="/Logos/LogoBlanco2.png"
+          src="/Logos/LogoBlanco2NV.png"
           alt="Time Master logo"
           className={`h-20 w-20 transition-transform duration-300 sm:h-28 sm:w-28 ${
             hovered ? "scale-110 rotate-12" : "scale-100"
