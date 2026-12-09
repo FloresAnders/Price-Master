@@ -19,7 +19,7 @@ export default function FestivityBanner({
         </div>
         {onHide ? (
           <button type="button" className={styles.hideButton} onClick={onHide}>
-            Ocultar efectos por hoy
+            Ocultar banner por hoy
           </button>
         ) : null}
       </div>

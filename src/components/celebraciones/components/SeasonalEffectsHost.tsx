@@ -18,6 +18,7 @@ interface SeasonalEffectsViewProps {
   onHide?: (id: FestivityId, dateKey: string) => void;
   animationEnabled?: boolean;
   previewMode?: boolean;
+  bannerHidden?: boolean;
 }
 
 export function SeasonalEffectsView({
@@ -27,6 +28,7 @@ export function SeasonalEffectsView({
   onHide,
   animationEnabled = true,
   previewMode = false,
+  bannerHidden = false,
 }: SeasonalEffectsViewProps) {
   const resolved = useMemo(() => {
     if (previewId) {
@@ -43,12 +45,14 @@ export function SeasonalEffectsView({
       <Suspense fallback={null}>
         <FestivityEffect config={resolved.config} animate={animationEnabled} />
       </Suspense>
-      <FestivityBanner
-        config={resolved.config}
-        onHide={
-          onHide ? () => onHide(resolved.config.id, resolved.dateKey) : undefined
-        }
-      />
+      {bannerHidden ? null : (
+        <FestivityBanner
+          config={resolved.config}
+          onHide={
+            onHide ? () => onHide(resolved.config.id, resolved.dateKey) : undefined
+          }
+        />
+      )}
     </>
   );
   return previewMode ? <div className={styles.previewCanvas}>{content}</div> : content;
@@ -62,16 +66,14 @@ const animatedKey = (id: FestivityId, dateKey: string) =>
 export interface SeasonalEffectsHostProps {
   settings: SeasonalEffectsSettings;
   previewId?: FestivityId | null;
-  onClearPreview?: () => void;
 }
 
 export function SeasonalEffectsRuntime({
   settings,
   previewId = null,
-  onClearPreview,
 }: SeasonalEffectsHostProps) {
   const [now, setNow] = useState(() => new Date());
-  const [hidden, setHidden] = useState(true);
+  const [bannerHidden, setBannerHidden] = useState(true);
   const [animationEnabled, setAnimationEnabled] = useState(false);
   const resolved = previewId ? null : resolveActiveFestivity(now, settings);
   const storageId = previewId ?? resolved?.config.id;
@@ -107,7 +109,7 @@ export function SeasonalEffectsRuntime({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setHidden(
+      setBannerHidden(
         Boolean(
           storageId &&
             storageDateKey &&
@@ -118,33 +120,27 @@ export function SeasonalEffectsRuntime({
     return () => window.clearTimeout(timer);
   }, [storageDateKey, storageId]);
 
-  if (hidden) return null;
-
   return (
     <SeasonalEffectsView
       settings={settings}
       now={now}
       previewId={previewId}
       animationEnabled={animationEnabled}
+      bannerHidden={bannerHidden}
       onHide={(id, dateKey) => {
-        if (previewId) {
-          onClearPreview?.();
-          return;
-        }
         window.sessionStorage.setItem(hiddenKey(id, dateKey), "1");
-        setHidden(true);
+        setBannerHidden(true);
       }}
     />
   );
 }
 
 export default function SeasonalEffectsHost() {
-  const { settings, previewId, setPreviewId } = useSeasonalEffects();
+  const { settings, previewId } = useSeasonalEffects();
   return (
     <SeasonalEffectsRuntime
       settings={settings}
       previewId={previewId}
-      onClearPreview={() => setPreviewId(null)}
     />
   );
 }
