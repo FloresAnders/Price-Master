@@ -1,10 +1,16 @@
 {
-  "version": "2.2.23",
+  "version": "2.2.24",
   "versionstorage": "2.1.7",
   "notasDeSistemas": "2.1.8",
   "releaseNotes": [
   ],
   "systemNotes": [
+    {
+      "date": "2026-12-09",
+      "title": "Recorte de códigos de barras con ventana flotante",
+      "url": "",
+      "description": "El módulo Escáner tiene un botón de tijeras. Abre un panel flotante para compartir la pantalla o una imagen, recortar un código de barras de otra aplicación y copiarlo al instante. También se ajustó la lectura: se descartó el detector básico que devolvía códigos falsos, se limita el tamaño de las imágenes para leerlas más rápido y se evitan lecturas de cámara solapadas."
+    },
     {
       "date": "2026-11-11",
       "title": "Actualizar contadores según fondo y gestionar cambio requerido",

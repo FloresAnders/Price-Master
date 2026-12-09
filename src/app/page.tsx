@@ -26,6 +26,13 @@ const BarcodeScanner = dynamic(
     })),
   { ssr: false },
 );
+const ScreenCropScanner = dynamic(
+  () =>
+    import("@/components/scanner").then((mod) => ({
+      default: mod.ScreenCropScanner,
+    })),
+  { ssr: false },
+);
 const PriceCalculator = dynamic(
   () =>
     import("@/components/calculator").then((mod) => ({
@@ -472,11 +479,14 @@ export default function HomePage() {
             <div className="space-y-8">
               {/* SCANNER */}
               {activeTab === "scanner" && (
-                <div className="max-w-7xl mx-auto bg-[var(--card-bg)] rounded-lg shadow p-6">
-                  <div className="mx-auto max-w-5xl">
-                    <BarcodeScanner onDetect={handleCodeDetected} />
+                <>
+                  <div className="max-w-7xl mx-auto bg-[var(--card-bg)] rounded-lg shadow p-6">
+                    <div className="mx-auto max-w-5xl">
+                      <BarcodeScanner onDetect={handleCodeDetected} />
+                    </div>
                   </div>
-                </div>
+                  <ScreenCropScanner />
+                </>
               )}
 
               {/* CALCULATOR */}

@@ -1,4 +1,5 @@
 export { default as BarcodeScanner } from "./BarcodeScanner";
+export { default as ScreenCropScanner } from "./ScreenCropScanner";
 export { default as CameraScanner } from "./CameraScanner";
 export { default as ImageDropArea } from "./ImageDropArea";
 export { default as ScanHistory } from "./ScanHistory";

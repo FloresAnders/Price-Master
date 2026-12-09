@@ -1,33 +1,10 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-
-// ZBar-WASM is only ever invoked from async scan routines below. Loading it on
-// demand (instead of at module scope) keeps it out of the initial bundle of any
-// component that merely imports this hook, e.g. the global notifications modal.
-type ScanImageData = typeof import("@undecaf/zbar-wasm").scanImageData;
-let scanImageDataPromise: Promise<ScanImageData> | null = null;
-const loadScanImageData = (): Promise<ScanImageData> => {
-  if (!scanImageDataPromise) {
-    scanImageDataPromise = import("@undecaf/zbar-wasm")
-      .then((mod) => mod.scanImageData)
-      .catch((err) => {
-        // Let a later scan retry instead of caching a rejected promise forever.
-        scanImageDataPromise = null;
-        throw err;
-      });
-  }
-  return scanImageDataPromise;
-};
 import {
-  detectBasicPatternWithOrientation,
-  preprocessImage,
-  detectWithQuagga2,
-  sharpenImage,
-  binarizeOtsu,
-  enhanceContrast,
-} from "../utils/barcodeUtils";
+  decodeBarcodeFromSource,
+  loadScanImageData,
+} from "../utils/barcodeDecode";
 import ZBAR_PRIORITY_CONFIG, {
   createStableCodeDetector,
-  isAcceptedBarcodeValue,
   logZbarPriority,
 } from "../config/zbar-priority";
 
@@ -112,140 +89,20 @@ export function useBarcodeScanner(
       setImagePreview(imageSrc);
       setError("");
 
-      // Usar requestAnimationFrame para procesamiento inmediato sin bloquear UI
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      // Ceder el turno al navegador sin depender de requestAnimationFrame, que se
+      // detiene cuando otra ventana tapa la pestaña.
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       try {
-        // 1) Extraer ImageData de la imagen cargada
-        const img = new window.Image();
-        img.crossOrigin = "anonymous";
-        const imageLoaded = new Promise<HTMLImageElement>((resolve, reject) => {
-          img.onload = () => resolve(img);
-          img.onerror = () => reject(new Error("No se pudo cargar la imagen"));
-        });
-        img.src = imageSrc;
-        const loadedImg = await imageLoaded;
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("No se pudo obtener contexto de canvas");
-        canvas.width = loadedImg.naturalWidth;
-        canvas.height = loadedImg.naturalHeight;
-        ctx.drawImage(loadedImg, 0, 0);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-
-        let detectedCode: string | null = null;
-        let usedMethod = "";
-
-        // Helper: intenta ZBar en un ImageData y retorna código si detecta
-        const tryZBar = async (variant: ImageData, label: string): Promise<string | null> => {
-          try {
-            const scanImageData = await loadScanImageData();
-            const symbols = await scanImageData(variant);
-            if (symbols && symbols.length > 0) {
-              const c = symbols[0].decode();
-              if (isAcceptedBarcodeValue(c)) {
-                logZbarPriority("ZBAR_SUCCESS", `ZBar detectó código (${label})`, c);
-                return c;
-              }
-            }
-          } catch {
-            // ZBar puede fallar silenciosamente en algunas variantes
-          }
-          return null;
-        };
-
-        // 1. ZBar en imagen RAW (intento original)
-        logZbarPriority("ZBAR_START", "Procesando imagen con ZBar-WASM (raw)");
-        detectedCode = await tryZBar(imageData, "raw");
-        if (detectedCode) {
-          usedMethod = "ZBar‑WASM (raw)";
-        }
-
-        // 2. ZBar en imagen SHARPENED (realce de bordes para borrosos)
-        if (!detectedCode) {
-          logZbarPriority("ZBAR_PROCESSING", "ZBar raw falló, intentando sharpened...");
-          const sharpened = sharpenImage(imageData, 0.8);
-          detectedCode = await tryZBar(sharpened, "sharpened");
-          if (detectedCode) {
-            usedMethod = "ZBar‑WASM (sharpened)";
-          }
-        }
-
-        // 3. ZBar en imagen CONTRAST ENHANCED (ecualización adaptativa)
-        if (!detectedCode) {
-          logZbarPriority("ZBAR_PROCESSING", "ZBar sharpened falló, intentando contraste mejorado...");
-          const contrasted = enhanceContrast(imageData);
-          detectedCode = await tryZBar(contrasted, "contrast-enhanced");
-          if (detectedCode) {
-            usedMethod = "ZBar‑WASM (contraste mejorado)";
-          }
-        }
-
-        // 4. ZBar en imagen BINARIZED (Otsu — máximo contraste)
-        if (!detectedCode) {
-          logZbarPriority("ZBAR_PROCESSING", "ZBar contraste falló, intentando binarizado Otsu...");
-          const binarized = binarizeOtsu(imageData);
-          detectedCode = await tryZBar(binarized, "binarized Otsu");
-          if (detectedCode) {
-            usedMethod = "ZBar‑WASM (binarizado Otsu)";
-          }
-        }
-
-        // 5. Quagga2 (SOLO si TODOS los intentos ZBar fallaron)
-        if (!detectedCode) {
-          logZbarPriority(
-            "QUAGGA_FALLBACK",
-            "ZBar-WASM no detectó en ninguna variante, iniciando fallback con Quagga2",
-          );
-          try {
-            const quaggaResult = await detectWithQuagga2(imageData, 0);
-            if (isAcceptedBarcodeValue(quaggaResult)) {
-              detectedCode = quaggaResult;
-              usedMethod = "Quagga 2 (Fallback)";
-              logZbarPriority(
-                "QUAGGA_SUCCESS",
-                "Quagga2 detectó código como fallback",
-                quaggaResult,
-              );
-            }
-          } catch {
-            logZbarPriority(
-              "ZBAR_PROCESSING",
-              "Error en Quagga2 fallback, continuando...",
-            );
-          }
-        } else {
-          logZbarPriority(
-            "QUAGGA_IGNORED",
-            "Quagga2 no ejecutado - ZBar-WASM ya detectó código",
-          );
-        }
-
-        // 6. Básica (preprocesada y sin preprocesar)
-        if (!detectedCode) {
-          const preprocessedData = preprocessImage(imageData);
-          const basicResult =
-            detectBasicPatternWithOrientation(preprocessedData);
-          if (basicResult) {
-            detectedCode = basicResult;
-            usedMethod = "Detección Básica (preprocesada)";
-          } else {
-            const fallbackResult = detectBasicPatternWithOrientation(imageData);
-            if (fallbackResult) {
-              detectedCode = fallbackResult;
-              usedMethod = "Detección Básica (sin preprocesar)";
-            }
-          }
-        }
-        // Actualizar estados
-        if (detectedCode) {
-          setCode(detectedCode);
-          setDetectionMethod(usedMethod);
-          const copied = await copyCodeToClipboard(detectedCode);
+        const result = await decodeBarcodeFromSource(imageSrc);
+        if (result) {
+          setCode(result.code);
+          setDetectionMethod(result.method);
+          const copied = await copyCodeToClipboard(result.code);
           if (!copied) {
             console.warn("No se pudo copiar al portapapeles automáticamente");
           }
-          if (onDetect) onDetect(detectedCode);
+          if (onDetect) onDetect(result.code);
         } else {
           setError("No se detectó ningún código de barras en la imagen.");
         }
@@ -329,6 +186,8 @@ export function useBarcodeScanner(
   // --- Cámara: iniciar/detener Quagga2 LiveStream ---
   useEffect(() => {
     let zbarInterval: number | null = null;
+    // Evitar que dos lecturas del mismo frame se solapen.
+    let scanning = false;
     const stableZbarCode = createStableCodeDetector();
     const stableQuaggaCode = createStableCodeDetector();
     const clearZbarInterval = () => {
@@ -406,7 +265,7 @@ export function useBarcodeScanner(
           },
         ); // --- ZBar-WASM con intervalo optimizado para MÁXIMA PRIORIDAD ---
         zbarInterval = window.setInterval(async () => {
-          if (!liveStreamRef.current) return;
+          if (scanning || !liveStreamRef.current) return;
           const videoElem = liveStreamRef.current.querySelector(
             "video",
           ) as HTMLVideoElement | null;
@@ -418,7 +277,9 @@ export function useBarcodeScanner(
               const sourceHeight = Math.floor(vHeight * 0.35);
               const sourceX = Math.floor((vWidth - sourceWidth) / 2);
               const sourceY = Math.floor((vHeight - sourceHeight) / 2);
-              const canvas = document.createElement("canvas");
+              const canvas =
+                hiddenCanvasRef.current ?? document.createElement("canvas");
+              hiddenCanvasRef.current = canvas;
               canvas.width = sourceWidth;
               canvas.height = sourceHeight;
               const ctx = canvas.getContext("2d");
@@ -435,6 +296,7 @@ export function useBarcodeScanner(
                 sourceHeight,
               );
               const frameData = ctx.getImageData(0, 0, sourceWidth, sourceHeight);
+              scanning = true;
               try {
                 logZbarPriority("ZBAR_START", "Escaneando frame con ZBar-WASM");
                 // PRIMERO ZBAR con validación mejorada
@@ -464,6 +326,8 @@ export function useBarcodeScanner(
                   "ZBAR_PROCESSING",
                   "ZBar-WASM procesando frame...",
                 );
+              } finally {
+                scanning = false;
               }
             }
           }

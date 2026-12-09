@@ -1,8 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { scanImageData } from "@undecaf/zbar-wasm";
 import {
-  detectBasicPatternWithOrientation,
-  preprocessImage,
   detectWithQuagga2,
   sharpenImage,
   binarizeOtsu,
@@ -109,8 +107,9 @@ export function useBarcodeScanner(
       setImagePreview(imageSrc);
       setError("");
 
-      // Usar requestAnimationFrame para procesamiento inmediato sin bloquear UI
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      // Ceder el turno al navegador sin depender de requestAnimationFrame, que se
+      // detiene cuando otra ventana tapa la pestaña.
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       try {
         // 1) Extraer ImageData de la imagen cargada
@@ -217,22 +216,6 @@ export function useBarcodeScanner(
           );
         }
 
-        // 6. Básica (preprocesada y sin preprocesar)
-        if (!detectedCode) {
-          const preprocessedData = preprocessImage(imageData);
-          const basicResult =
-            detectBasicPatternWithOrientation(preprocessedData);
-          if (basicResult) {
-            detectedCode = basicResult;
-            usedMethod = "Detección Básica (preprocesada)";
-          } else {
-            const fallbackResult = detectBasicPatternWithOrientation(imageData);
-            if (fallbackResult) {
-              detectedCode = fallbackResult;
-              usedMethod = "Detección Básica (sin preprocesar)";
-            }
-          }
-        }
         // Actualizar estados
         if (detectedCode) {
           setCode(detectedCode);
@@ -325,6 +308,8 @@ export function useBarcodeScanner(
   // --- Cámara: iniciar/detener Quagga2 LiveStream ---
   useEffect(() => {
     let zbarInterval: number | null = null;
+    // Evitar que dos lecturas del mismo frame se solapen.
+    let scanning = false;
     const stableZbarCode = createStableCodeDetector();
     const stableQuaggaCode = createStableCodeDetector();
     const clearZbarInterval = () => {
@@ -401,7 +386,7 @@ export function useBarcodeScanner(
           },
         ); // --- ZBar-WASM con intervalo optimizado para MÁXIMA PRIORIDAD ---
         zbarInterval = window.setInterval(async () => {
-          if (!liveStreamRef.current) return;
+          if (scanning || !liveStreamRef.current) return;
           const videoElem = liveStreamRef.current.querySelector(
             "video",
           ) as HTMLVideoElement | null;
@@ -413,7 +398,9 @@ export function useBarcodeScanner(
               const sourceHeight = Math.floor(vHeight * 0.35);
               const sourceX = Math.floor((vWidth - sourceWidth) / 2);
               const sourceY = Math.floor((vHeight - sourceHeight) / 2);
-              const canvas = document.createElement("canvas");
+              const canvas =
+                hiddenCanvasRef.current ?? document.createElement("canvas");
+              hiddenCanvasRef.current = canvas;
               canvas.width = sourceWidth;
               canvas.height = sourceHeight;
               const ctx = canvas.getContext("2d");
@@ -430,6 +417,7 @@ export function useBarcodeScanner(
                 sourceHeight,
               );
               const frameData = ctx.getImageData(0, 0, sourceWidth, sourceHeight);
+              scanning = true;
               try {
                 logZbarPriority("ZBAR_START", "Escaneando frame con ZBar-WASM");
                 // PRIMERO ZBAR con validación mejorada
@@ -460,6 +448,8 @@ export function useBarcodeScanner(
                   "ZBAR_PROCESSING",
                   "ZBar-WASM procesando frame...",
                 );
+              } finally {
+                scanning = false;
               }
             }
           }
