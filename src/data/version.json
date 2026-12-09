@@ -1,10 +1,16 @@
 {
-  "version": "2.2.24",
+  "version": "2.2.25",
   "versionstorage": "2.1.7",
-  "notasDeSistemas": "2.1.8",
+  "notasDeSistemas": "2.1.9",
   "releaseNotes": [
   ],
   "systemNotes": [
+    {
+      "date": "2026-12-09",
+      "title": "Recorte congelado en ventana flotante y lectura de códigos dañados",
+      "url": "",
+      "description": "El botón de tijeras del módulo Escáner abre una ventana flotante que queda encima de otras aplicaciones, así puede minimizar Price Master. Al pulsar Nuevo recorte la pantalla se congela como en el recorte de Windows: arrastre sobre el código y se copia solo, y también queda en el historial del escáner. La lectura ahora prueba el recorte con giros, inclinaciones, varias escalas, enfoque e imagen invertida antes de decir que no se detectó. La primera vez el navegador pide permiso para ver la pantalla; una página web no puede evitar ese permiso."
+    },
     {
       "date": "2026-12-09",
       "title": "Recorte de códigos de barras con ventana flotante",

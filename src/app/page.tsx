@@ -485,7 +485,11 @@ export default function HomePage() {
                       <BarcodeScanner onDetect={handleCodeDetected} />
                     </div>
                   </div>
-                  <ScreenCropScanner />
+                  <ScreenCropScanner
+                    onDetect={(code) => {
+                      void handleCodeDetected(code);
+                    }}
+                  />
                 </>
               )}
 

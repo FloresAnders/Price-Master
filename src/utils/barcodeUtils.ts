@@ -1,5 +1,73 @@
 // Funciones utilitarias para BarcodeScanner
 
+// --- Rotación y escala (códigos girados, inclinados o pequeños) ---
+export function transformImage(
+  imageData: ImageData,
+  options: { rotateDeg?: number; scale?: number },
+): ImageData {
+  const rotateDeg = options.rotateDeg ?? 0;
+  const scale = options.scale ?? 1;
+  const { width, height } = imageData;
+
+  const source = document.createElement("canvas");
+  source.width = width;
+  source.height = height;
+  const sourceCtx = source.getContext("2d");
+  if (!sourceCtx) return imageData;
+  sourceCtx.putImageData(imageData, 0, 0);
+
+  const radians = (rotateDeg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  const outWidth = Math.max(1, Math.round((width * cos + height * sin) * scale));
+  const outHeight = Math.max(1, Math.round((width * sin + height * cos) * scale));
+
+  const target = document.createElement("canvas");
+  target.width = outWidth;
+  target.height = outHeight;
+  const ctx = target.getContext("2d");
+  if (!ctx) return imageData;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  // Fondo blanco: las zonas vacías de la rotación no deben ser negras.
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, outWidth, outHeight);
+  ctx.translate(outWidth / 2, outHeight / 2);
+  ctx.rotate(radians);
+  ctx.scale(scale, scale);
+  ctx.drawImage(source, -width / 2, -height / 2);
+
+  return ctx.getImageData(0, 0, outWidth, outHeight);
+}
+
+// --- Luminancia media: decide si vale la pena probar la imagen en negativo ---
+export function averageLuminance(imageData: ImageData): number {
+  const { data } = imageData;
+  let total = 0;
+  let count = 0;
+  for (let i = 0; i < data.length; i += 64) {
+    total += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    count++;
+  }
+  return count > 0 ? total / count : 255;
+}
+
+// --- Invertir colores (códigos capturados en negativo o en modo oscuro) ---
+export function invertImage(imageData: ImageData): ImageData {
+  const output = new ImageData(
+    new Uint8ClampedArray(imageData.data),
+    imageData.width,
+    imageData.height,
+  );
+  const { data } = output;
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 255 - data[i];
+    data[i + 1] = 255 - data[i + 1];
+    data[i + 2] = 255 - data[i + 2];
+  }
+  return output;
+}
+
 // --- Realce de bordes (Unsharp Masking) para imágenes borrosas ---
 export function sharpenImage(
   imageData: ImageData,
@@ -177,10 +245,8 @@ export async function detectWithQuagga2(
   imageData: ImageData,
   fallbackDelay: number = 0,
 ): Promise<string | null> {
-  // Ceder el turno al navegador sin depender de requestAnimationFrame, que se
-  // detiene cuando otra ventana tapa la pestaña.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
+  // Sin esperas artificiales: los temporizadores se frenan cuando la pestaña
+  // queda oculta y la lectura se bloquearía.
   // El fallbackDelay ahora es 0 para análisis inmediato
   if (fallbackDelay > 0) {
     await new Promise((resolve) => setTimeout(resolve, fallbackDelay));

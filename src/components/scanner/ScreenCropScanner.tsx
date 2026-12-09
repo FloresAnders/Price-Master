@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   Check,
   Copy,
   Loader2,
-  Monitor,
   MonitorOff,
+  PictureInPicture2,
   ScanBarcode,
   Scissors,
   Upload,
@@ -40,45 +41,60 @@ function normalizeRect(
   };
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
+async function copyText(text: string, extraWindow?: Window | null): Promise<boolean> {
+  // Con el panel en la ventana flotante, la página principal puede estar
+  // minimizada y sin foco: se copia desde la ventana que tiene el foco.
+  const clipboards: Array<Clipboard | undefined> = [
+    extraWindow?.navigator?.clipboard,
+    typeof navigator !== "undefined" ? navigator.clipboard : undefined,
+  ];
+  for (const clipboard of clipboards) {
+    if (!clipboard?.writeText) continue;
+    try {
+      await clipboard.writeText(text);
+      return true;
+    } catch {
+      // Probar el siguiente portapapeles.
+    }
   }
+  return false;
 }
 
 /**
  * Botón flotante de tijeras. Abre un panel para compartir la pantalla (o una
  * imagen), recortar el código de barras, leerlo y copiarlo al portapapeles.
  */
-export default function ScreenCropScanner() {
+export default function ScreenCropScanner({
+  onDetect,
+}: {
+  onDetect?: (code: string) => void;
+}) {
   const { user } = useAuth();
 
   const [open, setOpen] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [frozen, setFrozen] = useState<{ src: string } | null>(null);
   const [starting, setStarting] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [decoding, setDecoding] = useState(false);
   const [decodeError, setDecodeError] = useState("");
   const [lastCode, setLastCode] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  // Cuadro congelado (resolución nativa) y tamaño del recuadro en pantalla.
+  // Cuadro congelado (resolución nativa) del recorte en curso.
   const frameRef = useRef<HTMLCanvasElement | null>(null);
-  const frameBoxRef = useRef<{ width: number; height: number } | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const pipWindowRef = useRef<Window | null>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const draggingRef = useRef(false);
 
   const resetSelection = () => {
     setSelection(null);
     frameRef.current = null;
-    frameBoxRef.current = null;
-    void videoRef.current?.play().catch(() => undefined);
   };
 
   const stopStream = () => {
@@ -89,6 +105,7 @@ export default function ScreenCropScanner() {
   const stopSharing = () => {
     stopStream();
     setStream(null);
+    setFrozen(null);
     resetSelection();
     setDecodeError("");
   };
@@ -100,9 +117,9 @@ export default function ScreenCropScanner() {
     const handleEnded = () => {
       streamRef.current = null;
       setStream(null);
+      setFrozen(null);
       setSelection(null);
       frameRef.current = null;
-      frameBoxRef.current = null;
     };
     track?.addEventListener("ended", handleEnded);
     return () => track?.removeEventListener("ended", handleEnded);
@@ -126,7 +143,7 @@ export default function ScreenCropScanner() {
     return () => {
       video.srcObject = null;
     };
-  }, [stream, open]);
+  }, [stream, open, pipWindow]);
 
   const decodeImage = async (src: string) => {
     setDecoding(true);
@@ -140,8 +157,11 @@ export default function ScreenCropScanner() {
         return;
       }
       setLastCode(result.code);
-      const copied = await copyText(result.code);
-      if (copied) {
+      setDecodeError("");
+      const copiedOk = await copyText(result.code, pipWindowRef.current);
+      setCopied(copiedOk);
+      onDetect?.(result.code);
+      if (copiedOk) {
         toast.success("Código copiado", { description: result.code });
       } else {
         toast.warning("Código detectado, pero no se pudo copiar", {
@@ -155,52 +175,157 @@ export default function ScreenCropScanner() {
     }
   };
 
-  const startScreenShare = async () => {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
+  const startScreenShare = async (): Promise<MediaStream | null> => {
+    const pipMedia = pipWindowRef.current?.navigator?.mediaDevices;
+    const mainMedia = navigator.mediaDevices;
+    if (!pipMedia?.getDisplayMedia && !mainMedia?.getDisplayMedia) {
       toast.error("Este navegador no permite compartir pantalla");
-      return;
+      return null;
     }
+
     setStarting(true);
     setDecodeError("");
+    let media: MediaStream | null = null;
+    let errorName = "";
     try {
-      const media = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30 } },
-        audio: false,
-      });
+      // La ventana flotante tiene el foco: se pide la captura desde ella.
+      if (pipMedia?.getDisplayMedia) {
+        try {
+          media = await pipMedia.getDisplayMedia({
+            video: { frameRate: { ideal: 30 } },
+            audio: false,
+          });
+        } catch (err) {
+          media = null;
+          errorName = err instanceof DOMException ? err.name : "";
+        }
+      }
+      if (!media && mainMedia?.getDisplayMedia) {
+        try {
+          media = await mainMedia.getDisplayMedia({
+            video: { frameRate: { ideal: 30 } },
+            audio: false,
+          });
+        } catch (err) {
+          media = null;
+          errorName = err instanceof DOMException ? err.name : "";
+        }
+      }
+      if (!media) {
+        if (errorName === "NotAllowedError") {
+          setDecodeError("El navegador no dio permiso. Pulsa Compartir pantalla otra vez.");
+        } else if (errorName !== "AbortError") {
+          toast.error("No se pudo iniciar la captura de pantalla");
+        }
+        return null;
+      }
       resetSelection();
       stopStream();
       streamRef.current = media;
       setStream(media);
       toast.info("Comparte la ventana o la pantalla con el código");
-    } catch (err) {
-      const name = err instanceof DOMException ? err.name : "";
-      if (name !== "NotAllowedError" && name !== "AbortError") {
-        toast.error("No se pudo iniciar la captura de pantalla");
-      }
     } finally {
       setStarting(false);
     }
+    return media;
+  };
+
+  // Abrir el panel en una ventana flotante (siempre encima de otras apps).
+  // Si el navegador no la permite, el panel se muestra dentro de la página.
+  const requestPipWindow = async (): Promise<boolean> => {
+    if (pipWindowRef.current) return true;
+    const docPip = (
+      window as unknown as {
+        documentPictureInPicture?: {
+          requestWindow: (options?: { width?: number; height?: number }) => Promise<Window>;
+        };
+      }
+    ).documentPictureInPicture;
+    if (!docPip?.requestWindow) return false;
+    try {
+      const win = await docPip.requestWindow({ width: 470, height: 560 });
+      document.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
+        win.document.head.appendChild(node.cloneNode(true));
+      });
+      win.document.documentElement.className = document.documentElement.className;
+      win.document.body.className = "m-0 bg-neutral-950 text-white";
+      win.document.body.style.margin = "0";
+      win.document.body.style.background = "#0a0a0a";
+      win.addEventListener("pagehide", () => {
+        pipWindowRef.current = null;
+        setPipWindow(null);
+      });
+      pipWindowRef.current = win;
+      setPipWindow(win);
+      resetSelection();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const openPanel = () => {
+    setDecodeError("");
+    setOpen(true);
+    void requestPipWindow();
   };
 
   const closePanel = () => {
     stopSharing();
     setOpen(false);
+    const win = pipWindowRef.current;
+    pipWindowRef.current = null;
+    setPipWindow(null);
+    try {
+      win?.close();
+    } catch {
+      // La ventana ya estaba cerrada.
+    }
   };
 
-  const freezeFrame = () => {
+  const freezeNow = (): boolean => {
     const video = videoRef.current;
-    const box = previewRef.current?.getBoundingClientRect();
-    if (!video || !box || box.width === 0 || video.videoWidth === 0) return;
+    if (!video || video.videoWidth === 0) {
+      setDecodeError("La pantalla aún no está lista. Pulsa Nuevo recorte otra vez.");
+      return false;
+    }
 
     const factor = Math.min(1, MAX_FRAME_WIDTH / video.videoWidth);
     const frame = document.createElement("canvas");
     frame.width = Math.max(1, Math.round(video.videoWidth * factor));
     frame.height = Math.max(1, Math.round(video.videoHeight * factor));
     const ctx = frame.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return false;
     ctx.drawImage(video, 0, 0, frame.width, frame.height);
     frameRef.current = frame;
-    frameBoxRef.current = { width: box.width, height: box.height };
+    setSelection(null);
+    setDecodeError("");
+    setFrozen({ src: frame.toDataURL("image/png") });
+    return true;
+  };
+
+  const waitForVideoFrames = async (): Promise<boolean> => {
+    for (let i = 0; i < 25; i++) {
+      const video = videoRef.current;
+      if (video && video.videoWidth > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  };
+
+  // Como el recorte de Windows: congela la pantalla y espera el arrastre.
+  const newCrop = async () => {
+    setDecodeError("");
+    const video = videoRef.current;
+    if (!stream || !video || video.videoWidth === 0) {
+      const media = await startScreenShare();
+      if (!media) return;
+      if (!(await waitForVideoFrames())) {
+        setDecodeError("No llegó la imagen de la pantalla. Pulsa Nuevo recorte otra vez.");
+        return;
+      }
+    }
+    freezeNow();
   };
 
   const pointToLocal = (clientX: number, clientY: number) => {
@@ -214,8 +339,9 @@ export default function ScreenCropScanner() {
 
   const decodeSelection = async (rect: Selection) => {
     const frame = frameRef.current;
-    const box = frameBoxRef.current;
-    if (!frame || !box) return;
+    const boxRect = previewRef.current?.getBoundingClientRect();
+    const box = boxRect ? { width: boxRect.width, height: boxRect.height } : null;
+    if (!frame || !box || box.width === 0) return;
 
     // El video se muestra centrado (contain): pasar de píxeles CSS a píxeles
     // del cuadro congelado.
@@ -264,14 +390,12 @@ export default function ScreenCropScanner() {
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!stream || decoding) return;
+    if (!frozen || decoding) return;
     event.preventDefault();
     const point = pointToLocal(event.clientX, event.clientY);
     dragStartRef.current = point;
     draggingRef.current = true;
     setSelection({ x: point.x, y: point.y, width: 0, height: 0 });
-    videoRef.current?.pause();
-    freezeFrame();
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -288,7 +412,7 @@ export default function ScreenCropScanner() {
 
     const rect = normalizeRect(start, pointToLocal(event.clientX, event.clientY));
     if (rect.width < MIN_SELECTION_PX || rect.height < MIN_SELECTION_PX) {
-      resetSelection();
+      setSelection(null);
       toast.info("Recorte muy pequeño. Arrastra sobre el código de barras.");
       return;
     }
@@ -313,7 +437,9 @@ export default function ScreenCropScanner() {
 
   const handleCopyAgain = async () => {
     if (!lastCode) return;
-    if (await copyText(lastCode)) {
+    const copiedOk = await copyText(lastCode, pipWindowRef.current);
+    setCopied(copiedOk);
+    if (copiedOk) {
       toast.success("Código copiado", { description: lastCode });
     } else {
       toast.error("No se pudo copiar el código");
@@ -326,7 +452,7 @@ export default function ScreenCropScanner() {
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={openPanel}
         title="Recorte rápido de código de barras"
         aria-label="Recorte rápido de código de barras"
         className="fixed z-[99985] flex h-14 w-14 items-center justify-center rounded-full border border-white/20 bg-gradient-to-br from-indigo-600 to-fuchsia-600 text-white shadow-xl transition hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-white/70"
@@ -340,15 +466,29 @@ export default function ScreenCropScanner() {
     );
   }
 
-  return (
+  const content = (
     <div
-      className="fixed z-[99990] w-[min(440px,calc(100vw-32px))]"
-      style={{
-        right: "calc(20px + env(safe-area-inset-right, 0px))",
-        bottom: "calc(20px + env(safe-area-inset-bottom, 0px))",
-      }}
+      className={
+        pipWindow
+          ? "fixed inset-0 z-[99990]"
+          : "fixed z-[99990] w-[min(440px,calc(100vw-32px))]"
+      }
+      style={
+        pipWindow
+          ? undefined
+          : {
+              right: "calc(20px + env(safe-area-inset-right, 0px))",
+              bottom: "calc(20px + env(safe-area-inset-bottom, 0px))",
+            }
+      }
     >
-      <div className="flex max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-950 text-white shadow-2xl">
+      <div
+        className={`flex flex-col overflow-hidden bg-neutral-950 text-white ${
+          pipWindow
+            ? "h-screen"
+            : "max-h-[85vh] rounded-2xl border border-neutral-700 shadow-2xl"
+        }`}
+      >
         <div className="flex items-center justify-between gap-2 border-b border-neutral-800 bg-gradient-to-r from-indigo-600/25 to-fuchsia-600/25 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600">
@@ -357,23 +497,38 @@ export default function ScreenCropScanner() {
             <div className="min-w-0 leading-tight">
               <p className="truncate text-sm font-semibold">Recorte de código</p>
               <p className="truncate text-[11px] text-neutral-400">
-                Arrastra sobre el código para leerlo
+                {pipWindow
+                  ? "Ventana flotante · recorte de pantalla"
+                  : "Recorte de pantalla"}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closePanel}
-            title="Cerrar"
-            aria-label="Cerrar"
-            className="rounded-md p-1.5 text-neutral-300 transition hover:bg-neutral-800 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {!pipWindow && (
+              <button
+                type="button"
+                onClick={() => void requestPipWindow()}
+                title="Abrir en ventana flotante"
+                aria-label="Abrir en ventana flotante"
+                className="rounded-md p-1.5 text-neutral-300 transition hover:bg-neutral-800 hover:text-white"
+              >
+                <PictureInPicture2 className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={closePanel}
+              title="Cerrar"
+              aria-label="Cerrar"
+              className="rounded-md p-1.5 text-neutral-300 transition hover:bg-neutral-800 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-3">
-          {stream ? (
+        <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+          {frozen ? (
             <>
               <div
                 ref={previewRef}
@@ -383,13 +538,16 @@ export default function ScreenCropScanner() {
                 onPointerCancel={() => {
                   draggingRef.current = false;
                 }}
-                className="relative h-64 w-full cursor-crosshair touch-none select-none overflow-hidden rounded-xl border border-neutral-700 bg-black"
+                className={`relative w-full cursor-crosshair touch-none select-none overflow-hidden rounded-xl border border-neutral-700 bg-black ${
+                  pipWindow ? "h-80" : "h-64"
+                }`}
               >
-                <video
-                  ref={videoRef}
-                  muted
-                  playsInline
-                  autoPlay
+                {/* Imagen congelada: la pantalla se detiene al pulsar Nuevo recorte. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={frozen.src}
+                  alt=""
+                  draggable={false}
                   className="pointer-events-none absolute inset-0 h-full w-full object-contain"
                 />
                 {!selection && !decoding && (
@@ -422,10 +580,15 @@ export default function ScreenCropScanner() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={resetSelection}
-                  className="flex items-center gap-1.5 rounded-lg bg-neutral-800 px-3 py-2 text-xs font-semibold text-white transition hover:bg-neutral-700"
+                  onClick={() => void newCrop()}
+                  disabled={starting || decoding}
+                  className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
                 >
-                  <Scissors className="h-4 w-4" />
+                  {starting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Scissors className="h-4 w-4" />
+                  )}
                   Nuevo recorte
                 </button>
                 {selection && selection.width >= MIN_SELECTION_PX && (
@@ -439,35 +602,37 @@ export default function ScreenCropScanner() {
                     Repetir lectura
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={stopSharing}
-                  className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
-                >
-                  <MonitorOff className="h-4 w-4" />
-                  Detener
-                </button>
+                {stream && (
+                  <button
+                    type="button"
+                    onClick={stopSharing}
+                    className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
+                  >
+                    <MonitorOff className="h-4 w-4" />
+                    Detener
+                  </button>
+                )}
               </div>
             </>
           ) : (
             <div className="space-y-2">
-              <p className="text-xs leading-relaxed text-neutral-300">
-                Comparte la pantalla o la ventana de la otra aplicación. Después arrastra un
-                rectángulo sobre el código de barras: se lee y se copia al instante.
-              </p>
               <button
                 type="button"
-                onClick={() => void startScreenShare()}
+                onClick={() => void newCrop()}
                 disabled={starting}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
               >
                 {starting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Monitor className="h-4 w-4" />
+                  <Scissors className="h-4 w-4" />
                 )}
-                Compartir pantalla
+                Nuevo recorte
               </button>
+              <p className="text-[11px] leading-relaxed text-neutral-400">
+                La primera vez el navegador pide permiso para ver la pantalla. Después la imagen
+                se congela al instante: arrastra sobre el código y se copia solo.
+              </p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -486,11 +651,19 @@ export default function ScreenCropScanner() {
             </div>
           )}
 
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            autoPlay
+            className="pointer-events-none absolute h-px w-px opacity-0"
+          />
+
           {lastCode && (
             <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
                 <Check className="h-3.5 w-3.5" />
-                Código detectado
+                {copied ? "Código copiado" : "Código detectado"}
               </div>
               <div className="mt-1 flex items-center justify-between gap-2">
                 <span className="truncate font-mono text-xl font-bold tracking-wider text-white">
@@ -518,4 +691,6 @@ export default function ScreenCropScanner() {
       </div>
     </div>
   );
+
+  return pipWindow ? createPortal(content, pipWindow.document.body) : content;
 }

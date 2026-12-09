@@ -89,10 +89,6 @@ export function useBarcodeScanner(
       setImagePreview(imageSrc);
       setError("");
 
-      // Ceder el turno al navegador sin depender de requestAnimationFrame, que se
-      // detiene cuando otra ventana tapa la pestaña.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
       try {
         const result = await decodeBarcodeFromSource(imageSrc);
         if (result) {
