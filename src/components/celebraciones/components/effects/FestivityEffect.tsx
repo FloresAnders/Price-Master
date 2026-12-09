@@ -26,14 +26,27 @@ export const FESTIVITY_VISUAL_PROFILES = {
   "mothers-day": { motion: "petal-float", motionClass: "motionPetals", particleKind: "petal", particleCount: 10 },
   "afro-culture": { motion: "pattern-rhythm", motionClass: "motionRhythm", particleKind: "note", particleCount: 7 },
   "army-abolition": { motion: "dove-glide", motionClass: "motionDove", particleKind: "feather", particleCount: 4 },
-  christmas: { motion: "snow-twinkle", motionClass: "motionSnow", particleKind: "snow", particleCount: 12 },
+  christmas: { motion: "snow-twinkle", motionClass: "motionSnow", particleKind: "snow", particleCount: 23 },
   "year-end": { motion: "clock-sweep", motionClass: "motionClock", particleKind: "spark", particleCount: 10 },
 } satisfies Record<FestivityId, FestivityVisualProfile>;
 
-const particles = Array.from({ length: 12 }, (_, index) => ({
+const snowflakeMinWidths = [
+  null, null, null, null, null, null, null, null, null,
+  1024, 1024, 1024,
+  1280, 1280,
+  1366, 1366,
+  1440,
+  1600, 1600,
+  1800, 1800,
+  1920, 1920,
+] as const;
+
+const particles = Array.from({ length: snowflakeMinWidths.length }, (_, index) => ({
   x: `${7 + ((index * 29) % 88)}%`,
   size: `${6 + (index % 4) * 2}px`,
   delay: `${(index % 6) * 90}ms`,
+  snowDelay: `${(index % 5) * 2}s`,
+  snowDuration: `${12 + (index % 3) * 6}s`,
   drift: `${((index % 5) - 2) * 18}px`,
   rotation: `${index * 31}deg`,
   burstX: `${((index % 4) - 1.5) * 58}px`,
@@ -52,23 +65,35 @@ export default function FestivityEffect({ config, animate }: FestivityEffectProp
     >
       <FestivityArtwork id={config.id} className={`${styles.artwork} ${styles.artworkLeft}`} />
       <FestivityArtwork id={config.id} className={`${styles.artwork} ${styles.artworkRight}`} />
-      {particles.slice(0, profile.particleCount).map((particle, index) => (
-        <i
-          key={index}
-          className={styles.particle}
-          data-festivity-particle=""
-          data-particle-kind={profile.particleKind}
-          style={{
-            "--particle-x": particle.x,
-            "--particle-size": particle.size,
-            "--particle-delay": particle.delay,
-            "--particle-drift": particle.drift,
-            "--particle-rotation": particle.rotation,
-            "--particle-burst-x": particle.burstX,
-            "--particle-burst-y": particle.burstY,
-          } as CSSProperties}
-        />
-      ))}
+      {particles.slice(0, profile.particleCount).map((particle, index) => {
+        const snowMinWidth = config.id === "christmas"
+          ? snowflakeMinWidths[index]
+          : null;
+        const snowDensityClass = snowMinWidth
+          ? styles[`snow${snowMinWidth}`]
+          : "";
+        return (
+          <i
+            key={index}
+            className={`${styles.particle} ${snowDensityClass}`}
+            data-festivity-particle=""
+            data-festivity-snowflake={config.id === "christmas" ? "" : undefined}
+            data-particle-kind={profile.particleKind}
+            data-snow-min-width={snowMinWidth ?? undefined}
+            style={{
+              "--particle-x": particle.x,
+              "--particle-size": particle.size,
+              "--particle-delay": particle.delay,
+              "--snow-delay": particle.snowDelay,
+              "--snow-duration": particle.snowDuration,
+              "--particle-drift": particle.drift,
+              "--particle-rotation": particle.rotation,
+              "--particle-burst-x": particle.burstX,
+              "--particle-burst-y": particle.burstY,
+            } as CSSProperties}
+          />
+        );
+      })}
     </div>
   );
 }

@@ -10,8 +10,8 @@ export const MAX_FESTIVITY_TITLE_LENGTH = 80;
 export const MAX_FESTIVITY_MESSAGE_LENGTH = 200;
 export const MIN_FESTIVITY_PRIORITY = -1000;
 export const MAX_FESTIVITY_PRIORITY = 1000;
-export const MIN_FESTIVITY_OFFSET_DAYS = -7;
-export const MAX_FESTIVITY_OFFSET_DAYS = 7;
+export const MIN_FESTIVITY_OFFSET_DAYS = -30;
+export const MAX_FESTIVITY_OFFSET_DAYS = 30;
 
 export type FestivityDateRule =
   | { kind: "fixed"; month: number; day: number }

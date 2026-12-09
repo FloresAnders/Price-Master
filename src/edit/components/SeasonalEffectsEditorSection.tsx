@@ -267,12 +267,15 @@ export default function SeasonalEffectsEditorSection() {
                     />
                   </label>
                   <label className="text-sm font-medium">
-                    Inicio relativo
+                    Inicio (días relativos)
                     <input
                       type="number"
+                      name="festivity-start-offset-days"
                       min={MIN_FESTIVITY_OFFSET_DAYS}
                       max={MAX_FESTIVITY_OFFSET_DAYS}
+                      step={1}
                       value={selected.startOffsetDays}
+                      aria-describedby="festivity-offset-help"
                       onChange={(event) =>
                         updateFestivity(selected.id, {
                           startOffsetDays: Number(event.target.value),
@@ -282,12 +285,15 @@ export default function SeasonalEffectsEditorSection() {
                     />
                   </label>
                   <label className="text-sm font-medium">
-                    Fin relativo
+                    Fin (días relativos)
                     <input
                       type="number"
+                      name="festivity-end-offset-days"
                       min={MIN_FESTIVITY_OFFSET_DAYS}
                       max={MAX_FESTIVITY_OFFSET_DAYS}
+                      step={1}
                       value={selected.endOffsetDays}
+                      aria-describedby="festivity-offset-help"
                       onChange={(event) =>
                         updateFestivity(selected.id, {
                           endOffsetDays: Number(event.target.value),
@@ -296,6 +302,13 @@ export default function SeasonalEffectsEditorSection() {
                       className="mt-1 w-full rounded-lg border border-[var(--input-border)] bg-[var(--background)] px-3 py-2"
                     />
                   </label>
+                  <p
+                    id="festivity-offset-help"
+                    className="text-xs text-[var(--muted-foreground)] sm:col-span-2 lg:col-span-4"
+                  >
+                    Rango: -30 a 30 días. Negativo extiende antes de la fecha;
+                    positivo extiende después. Inicio debe ser menor o igual que fin.
+                  </p>
                 </div>
               </fieldset>
             </div>
