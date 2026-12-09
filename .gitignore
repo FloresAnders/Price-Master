@@ -184,6 +184,7 @@ android/*
 !/extensions/TimeMasterHerramientas/vinculartabs-core.js
 !/extensions/TimeMasterHerramientas/vinculartabs-content.js
 !/extensions/TimeMasterHerramientas/vinculartabs-page.js
+!/extensions/TimeMasterHerramientas/contica-print-schedule-core.js
 *.test
 *.test.*
 !/tests/edit/data-editor-company-ownership.test.tsx

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TimeMaster Herramientas",
-  "version": "1.2.17",
+  "version": "1.2.18",
   "description": "Atajos para Contica, Gente Crystal y formato configurable por líneas de impresión.",
   "permissions": ["storage"],
   "host_permissions": [
@@ -42,6 +42,7 @@
         "dividirefectivo-core.js",
         "moverpago-core.js",
         "modalpago-core.js",
+        "contica-print-schedule-core.js",
         "contica-content.js"
       ],
       "css": ["contica-content.css"],

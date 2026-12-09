@@ -38,6 +38,9 @@
   const CONTICA_TABS_COUNT_KEY = "tmhConticaTabsVisiblesCount";
   const CLOSE_DELAY_KEY = "tmhCerrarImpresionConticaDelaySeconds";
   const CLOSE_MESSAGE_KEY = "tmhCerrarImpresionConticaMessage";
+  const PRINT_SHORTCUT_ENABLED_KEY = "tmhImpresionAutomaticaConticaEnabled";
+  const PRINT_SHORTCUT_START_TIME_KEY =
+    "tmhImpresionAutomaticaConticaStartTime";
   const PRINT_TIMES_ENABLED_KEY = "tmhImpresionTiemposEnabled";
   const PRINTER_NAME_KEY = "tmhImpresionTiemposPrinterName";
   const PAYMENT_MODAL_ENABLED_KEY = "tmhModalPagoEnabled";
@@ -115,6 +118,9 @@
       }
       if (key === PRINT_TIMES_ENABLED_KEY) {
         renderPrinterName(values[PRINTER_NAME_KEY]);
+      }
+      if (key === PRINT_SHORTCUT_ENABLED_KEY) {
+        renderPrintShortcutTime(values[PRINT_SHORTCUT_START_TIME_KEY]);
       }
       if (
         key === PAYMENT_MODAL_ENABLED_KEY ||
@@ -508,6 +514,27 @@
       };
     }
 
+    function printShortcutTimeElements() {
+      return {
+        input: documentRef.getElementById(
+          `${PRINT_SHORTCUT_START_TIME_KEY}-input`,
+        ),
+        status: documentRef.getElementById(
+          `${PRINT_SHORTCUT_START_TIME_KEY}-status`,
+        ),
+      };
+    }
+
+    function renderPrintShortcutTime(value, errorMessage = "") {
+      const { input, status } = printShortcutTimeElements();
+      if (!input || !status) return;
+      input.value = value;
+      input.disabled = values[PRINT_SHORTCUT_ENABLED_KEY] !== true;
+      status.textContent = errorMessage;
+      if (errorMessage) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+
     function renderDelay(seconds, errorMessage = "") {
       const { input, status } = delayElements();
       if (!input || !status) return;
@@ -697,6 +724,38 @@
 
       input.addEventListener("change", handleChange);
       listeners.set(CLOSE_DELAY_KEY, handleChange);
+    }
+
+    function bindPrintShortcutTime() {
+      const { input } = printShortcutTimeElements();
+      if (!input) return;
+
+      const handleChange = () => {
+        const previous = values[PRINT_SHORTCUT_START_TIME_KEY];
+        const next = settings.normalizeTimeValue(input.value, undefined);
+        if (next === undefined) {
+          renderPrintShortcutTime(previous, "Seleccione una hora válida");
+          return;
+        }
+        if (!settingsLoaded) {
+          changedDuringInitialLoad.add(PRINT_SHORTCUT_START_TIME_KEY);
+        }
+        input.disabled = true;
+        chromeApi.storage.local.set(
+          { [PRINT_SHORTCUT_START_TIME_KEY]: next },
+          () => {
+            if (chromeApi.runtime.lastError) {
+              renderPrintShortcutTime(previous, "Error al guardar");
+              return;
+            }
+            values[PRINT_SHORTCUT_START_TIME_KEY] = next;
+            renderPrintShortcutTime(next);
+          },
+        );
+      };
+
+      input.addEventListener("change", handleChange);
+      listeners.set(PRINT_SHORTCUT_START_TIME_KEY, handleChange);
     }
 
     function bindMessage() {
@@ -938,6 +997,17 @@
 
     function handleStorageChange(changes, areaName) {
       if (areaName !== "local") return;
+      const nextPrintShortcutTime = settings.readChangedTimeValue(
+        changes,
+        PRINT_SHORTCUT_START_TIME_KEY,
+      );
+      if (nextPrintShortcutTime !== undefined) {
+        if (!settingsLoaded) {
+          changedDuringInitialLoad.add(PRINT_SHORTCUT_START_TIME_KEY);
+        }
+        values[PRINT_SHORTCUT_START_TIME_KEY] = nextPrintShortcutTime;
+        renderPrintShortcutTime(nextPrintShortcutTime);
+      }
       let conticaTabsChanged = false;
       for (const key of [CONTICA_TABS_ENABLED_KEY, CONTICA_TABS_COUNT_KEY]) {
         if (!changes?.[key]) continue;
@@ -1019,6 +1089,7 @@
       const currentEpoch = ++lifecycleEpoch;
       for (const key of keys) bind(key);
       bindDelay();
+      bindPrintShortcutTime();
       bindMessage();
       bindPrinterName();
       bindPaymentModalEditors();
@@ -1038,6 +1109,7 @@
           render(key, values[key]);
         }
         renderDelay(values[CLOSE_DELAY_KEY]);
+        renderPrintShortcutTime(values[PRINT_SHORTCUT_START_TIME_KEY]);
         renderMessage(values[CLOSE_MESSAGE_KEY]);
         renderPrinterName(values[PRINTER_NAME_KEY]);
         renderTicketSettings();
@@ -1058,6 +1130,11 @@
       for (const [key, listener] of listeners) {
         if (key === CLOSE_DELAY_KEY) {
           delayElements().input?.removeEventListener("change", listener);
+        } else if (key === PRINT_SHORTCUT_START_TIME_KEY) {
+          printShortcutTimeElements().input?.removeEventListener(
+            "change",
+            listener,
+          );
         } else if (key === CLOSE_MESSAGE_KEY) {
           messageElements().input?.removeEventListener("change", listener);
         } else if (key === PRINTER_NAME_KEY) {

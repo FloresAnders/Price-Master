@@ -47,6 +47,8 @@ const INPUT_INTEGER_FORMATTER = new Intl.NumberFormat("es-CR", {
 });
 const FORM_CONTROL_CLASS_NAME =
   "h-11 w-full rounded-lg border border-[var(--input-border)] bg-[var(--card-bg)] text-base text-[var(--foreground)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--card-bg)] sm:text-sm";
+const POS_FORM_CONTROL_CLASS_NAME =
+  "min-h-12 w-full rounded-xl border border-[#3b506f] bg-[#07162b] text-base text-slate-50 shadow-inner shadow-black/10 transition-colors placeholder:text-slate-400 hover:border-cyan-400/60 hover:bg-[#0a1b34] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
 
 function sanitizeCRCInput(value: string): string {
   const stripped = value.replace(/\s/g, "").replace(/[^\d.,]/g, "");
@@ -185,6 +187,10 @@ export default function PuntoVenta() {
     (product) => product.id === selectedProductId,
   );
   const total = useMemo(() => calculateCartTotal(cart), [cart]);
+  const totalUnits = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart],
+  );
   const formattedTotal = CURRENCY_FORMATTER.format(total);
   const completedSalesTotal = useMemo(
     () => completedSales.reduce((sum, sale) => sum + sale.total, 0),
@@ -290,18 +296,18 @@ export default function PuntoVenta() {
         type="button"
         aria-label={`Disminuir cantidad de ${item.name}`}
         onClick={() => handleAdjustCartQuantity(item, -1)}
-        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-[var(--input-border)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-[#3b506f] text-slate-100 transition hover:border-cyan-400/60 hover:bg-cyan-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
       >
         <Minus aria-hidden="true" className="h-4 w-4" />
       </button>
-      <span className="min-w-6 text-center font-semibold tabular-nums text-[var(--foreground)]">
+      <span className="min-w-6 text-center font-bold text-slate-100 tabular-nums">
         {item.quantity}
       </span>
       <button
         type="button"
         aria-label={`Aumentar cantidad de ${item.name}`}
         onClick={() => handleAdjustCartQuantity(item, 1)}
-        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-[var(--input-border)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-[#3b506f] text-slate-100 transition hover:border-cyan-400/60 hover:bg-cyan-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
       >
         <Plus aria-hidden="true" className="h-4 w-4" />
       </button>
@@ -394,58 +400,62 @@ export default function PuntoVenta() {
   return (
     <section
       aria-labelledby="point-of-sale-title"
-      className="w-full px-4 py-6 sm:px-6 sm:py-8"
+      className="relative isolate w-full overflow-clip bg-[#020817] px-3 py-6 text-slate-100 sm:px-6 sm:py-8 xl:px-8"
+      style={{
+        accentColor: "#22d3ee",
+        backgroundColor: "#020817",
+        color: "#f8fafc",
+        colorScheme: "only dark",
+      }}
     >
-      <div className="mx-auto w-full max-w-7xl">
-        <div className="mb-6 flex items-center gap-4">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10"
+        style={{
+          background:
+            "radial-gradient(circle at 8% 4%, rgba(6,182,212,.20), transparent 26rem), radial-gradient(circle at 96% 100%, rgba(109,40,217,.42), transparent 34rem), linear-gradient(135deg, #020817 0%, #06142c 50%, #080526 100%)",
+        }}
+      />
+
+      <div className="relative mx-auto w-full max-w-[100rem]">
+        <header className="mb-7 flex items-center gap-4 sm:gap-5">
           <div
             aria-hidden="true"
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-white shadow-lg"
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-cyan-500/35 to-cyan-700/55 text-cyan-50 shadow-lg shadow-cyan-950/40 sm:h-16 sm:w-16"
           >
-            <ShoppingCart className="h-6 w-6" />
+            <ShoppingCart className="h-7 w-7 sm:h-8 sm:w-8" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1
-                id="point-of-sale-title"
-                className="text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl"
-              >
-                Punto de venta
-              </h1>
-              <button
-                type="button"
-                aria-label="Agregar producto local"
-                title="Agregar producto local"
-                onClick={() => setIsProductModalOpen(true)}
-                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-white shadow-md transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-              >
-                <Plus aria-hidden="true" className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-              Catálogo guardado localmente en este dispositivo.
+            <h1
+              id="point-of-sale-title"
+              className="text-2xl font-extrabold tracking-tight text-white sm:text-4xl"
+            >
+              Punto de venta
+            </h1>
+            <p className="mt-1 text-sm text-slate-300 sm:text-base">
+              Registra ventas, genera facturas y gestiona tus clientes.
             </p>
           </div>
-        </div>
+        </header>
 
         <form
           aria-labelledby="point-of-sale-title"
           onSubmit={handleInvoice}
-          className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]"
+          className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,27rem)]"
         >
-          <div className="min-w-0 space-y-5">
-            <div className="grid gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:grid-cols-[1.1fr_1fr] md:p-6">
+          <div className="min-w-0 rounded-[1.4rem] border border-[#344b6b] bg-[#061226]/90 p-4 shadow-2xl shadow-black/25 backdrop-blur-sm sm:p-5">
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,.85fr)] xl:items-end">
               <div>
                 <label
                   htmlFor="pos-customer"
-                  className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                  className="mb-2 block text-sm font-bold text-slate-100"
                 >
                   Cliente
                 </label>
                 <div className="relative">
                   <UserRound
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--muted-foreground)]"
+                    className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-300"
                   />
                   <input
                     id="pos-customer"
@@ -455,16 +465,16 @@ export default function PuntoVenta() {
                     value={customer}
                     onChange={(event) => setCustomer(event.target.value)}
                     placeholder="Ingrese nombre del cliente..."
-                    className={`${FORM_CONTROL_CLASS_NAME} py-2 pl-11 pr-3 placeholder:text-[var(--muted-foreground)]`}
+                    className={`${POS_FORM_CONTROL_CLASS_NAME} py-2 pl-12 pr-4`}
                   />
                 </div>
               </div>
 
               <fieldset>
-                <legend className="mb-2 text-sm font-semibold text-[var(--foreground)]">
+                <legend className="mb-2 text-sm font-bold text-slate-100">
                   Tipo de venta
                 </legend>
-                <div className="grid min-h-12 grid-cols-2 rounded-xl border border-[var(--input-border)] bg-[var(--input-bg)] p-1">
+                <div className="grid min-h-12 grid-cols-2 rounded-xl border border-[#334968] bg-[#14223b] p-1">
                   <div>
                     <input
                       id="sale-type-cash"
@@ -477,7 +487,7 @@ export default function PuntoVenta() {
                     />
                     <label
                       htmlFor="sale-type-cash"
-                      className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--muted-foreground)] transition-colors peer-checked:bg-[var(--primary)] peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--primary)]"
+                      className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold text-slate-200 transition peer-checked:bg-gradient-to-r peer-checked:from-cyan-400 peer-checked:to-cyan-600 peer-checked:text-[#03111f] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cyan-300"
                     >
                       <Banknote aria-hidden="true" className="h-4 w-4" />
                       Contado
@@ -495,7 +505,7 @@ export default function PuntoVenta() {
                     />
                     <label
                       htmlFor="sale-type-credit"
-                      className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--muted-foreground)] transition-colors peer-checked:bg-[var(--primary)] peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--primary)]"
+                      className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold text-slate-200 transition peer-checked:bg-gradient-to-r peer-checked:from-cyan-400 peer-checked:to-cyan-600 peer-checked:text-[#03111f] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cyan-300"
                     >
                       <CreditCard aria-hidden="true" className="h-4 w-4" />
                       Crédito
@@ -505,29 +515,68 @@ export default function PuntoVenta() {
               </fieldset>
             </div>
 
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:p-6">
-              <div className="mb-5 flex items-center gap-3">
-                <PackageSearch
-                  aria-hidden="true"
-                  className="h-6 w-6 text-[var(--primary)]"
-                />
-                <h2 className="text-xl font-bold text-[var(--foreground)]">
-                  Agregar producto
-                </h2>
+            <section
+              aria-labelledby="add-product-title"
+              className="mt-5 rounded-2xl border border-[#2f4665] bg-[#07162a]/80 p-4 sm:p-5"
+            >
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <PackageSearch
+                    aria-hidden="true"
+                    className="h-6 w-6 text-cyan-300"
+                  />
+                  <h2
+                    id="add-product-title"
+                    className="text-xl font-extrabold text-white"
+                  >
+                    Agregar producto
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Crear producto local"
+                  onClick={() => setIsProductModalOpen(true)}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-400/35 bg-cyan-400/10 px-4 py-2 text-sm font-bold text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  Crear producto
+                </button>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(13rem,2fr)_minmax(7rem,0.65fr)_minmax(8rem,0.8fr)_auto] xl:items-end">
+              <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-[minmax(6rem,.5fr)_minmax(14rem,2fr)_minmax(8rem,.8fr)_auto] 2xl:items-end">
+                <div>
+                  <label
+                    htmlFor="pos-quantity"
+                    className="mb-2 block text-sm font-bold text-slate-100"
+                  >
+                    Cantidad
+                  </label>
+                  <input
+                    id="pos-quantity"
+                    name="quantity"
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={quantity}
+                    onChange={(event) =>
+                      setQuantity(Math.max(1, Number(event.target.value) || 1))
+                    }
+                    className={`${POS_FORM_CONTROL_CLASS_NAME} px-4 py-2`}
+                  />
+                </div>
+
                 <div>
                   <label
                     htmlFor="pos-product"
-                    className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                    className="mb-2 block text-sm font-bold text-slate-100"
                   >
                     Producto
                   </label>
                   <div className="relative">
                     <Search
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--muted-foreground)]"
+                      className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-300"
                     />
                     <select
                       id="pos-product"
@@ -537,7 +586,7 @@ export default function PuntoVenta() {
                       onChange={(event) =>
                         setSelectedProductId(event.target.value)
                       }
-                      className={`${FORM_CONTROL_CLASS_NAME} appearance-none py-2 pl-11 pr-9 disabled:cursor-not-allowed disabled:opacity-60`}
+                      className={`${POS_FORM_CONTROL_CLASS_NAME} appearance-none py-2 pl-12 pr-9`}
                     >
                       {catalog.length === 0 ? (
                         <option value="">
@@ -558,30 +607,8 @@ export default function PuntoVenta() {
 
                 <div>
                   <label
-                    htmlFor="pos-quantity"
-                    className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
-                  >
-                    Cantidad
-                  </label>
-                  <input
-                    id="pos-quantity"
-                    name="quantity"
-                    type="number"
-                    min={1}
-                    step={1}
-                    inputMode="numeric"
-                    value={quantity}
-                    onChange={(event) =>
-                      setQuantity(Math.max(1, Number(event.target.value) || 1))
-                    }
-                    className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2`}
-                  />
-                </div>
-
-                <div>
-                  <label
                     htmlFor="pos-price"
-                    className="mb-2 block text-sm font-semibold text-[var(--foreground)]"
+                    className="mb-2 block text-sm font-bold text-slate-100"
                   >
                     Precio
                   </label>
@@ -591,7 +618,7 @@ export default function PuntoVenta() {
                     type="text"
                     readOnly
                     value={CURRENCY_FORMATTER.format(selectedProduct?.price ?? 0)}
-                    className={`${FORM_CONTROL_CLASS_NAME} px-3 py-2 font-semibold`}
+                    className={`${POS_FORM_CONTROL_CLASS_NAME} px-4 py-2 font-bold tabular-nums`}
                   />
                 </div>
 
@@ -599,193 +626,197 @@ export default function PuntoVenta() {
                   type="button"
                   disabled={!selectedProduct || isCatalogLoading}
                   onClick={handleAddProduct}
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--button-bg)] px-5 py-3 font-semibold text-[var(--button-text)] transition-colors hover:bg-[var(--button-hover)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:col-span-2 xl:col-span-1"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-cyan-600 px-5 py-3 font-extrabold text-[#03111f] shadow-lg shadow-cyan-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 sm:col-span-2 2xl:col-span-1"
                 >
                   <Plus aria-hidden="true" className="h-5 w-5" />
                   Agregar producto
                 </button>
               </div>
-            </div>
+            </section>
 
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-3 shadow-xl shadow-slate-950/5 sm:p-5">
-              {cart.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[var(--muted-foreground)]">
-                  No hay productos en la venta.
-                </p>
-              ) : (
-                <>
-                  <div
-                    aria-label="Productos agregados a la venta en móvil"
-                    className="space-y-2 sm:hidden"
-                  >
-                    {cart.map((item) => (
-                      <article
-                        key={item.id}
-                        aria-label={item.name}
-                        className="rounded-xl border border-[var(--border)] bg-[var(--input-bg)] p-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <h3 className="min-w-0 break-words font-semibold text-[var(--foreground)]">
-                            {item.name}
-                          </h3>
-                          <button
-                            type="button"
-                            aria-label={`Eliminar ${item.name}`}
-                            onClick={() => handleRemoveProduct(item.id)}
-                            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
-                          >
-                            <Trash2 aria-hidden="true" className="h-5 w-5" />
-                          </button>
-                        </div>
-                        <dl className="mt-2 grid grid-cols-2 gap-3 text-xs">
-                          <div className="col-span-2 flex items-center justify-between gap-2">
-                            <dt className="text-[var(--muted-foreground)]">
-                              Cantidad
-                            </dt>
-                            <dd>
-                              {renderQuantityControls(item)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-[var(--muted-foreground)]">
-                              Precio
-                            </dt>
-                            <dd className="mt-0.5 font-semibold text-[var(--foreground)] tabular-nums">
-                              {CURRENCY_FORMATTER.format(item.price)}
-                            </dd>
-                          </div>
-                          <div className="text-right">
-                            <dt className="text-[var(--muted-foreground)]">
-                              Subtotal
-                            </dt>
-                            <dd className="mt-0.5 font-bold text-[var(--foreground)] tabular-nums">
-                              {CURRENCY_FORMATTER.format(
-                                item.price * item.quantity,
-                              )}
-                            </dd>
-                          </div>
-                        </dl>
-                      </article>
-                    ))}
-                  </div>
-
-                  <div
-                    role="region"
-                    aria-labelledby="cart-caption"
-                    tabIndex={0}
-                    className="hidden max-w-full overflow-x-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:block"
-                  >
-                    <table className="w-full min-w-[40rem] border-separate border-spacing-0 text-left">
-                      <caption id="cart-caption" className="sr-only">
-                        Productos agregados a la venta
-                      </caption>
-                      <thead className="bg-[var(--muted)] text-sm text-[var(--foreground)]">
-                        <tr>
-                          <th scope="col" className="rounded-l-xl px-4 py-3 font-semibold">
-                            Producto
-                          </th>
-                          <th scope="col" className="px-4 py-3 text-center font-semibold">
-                            Cantidad
-                          </th>
-                          <th scope="col" className="px-4 py-3 text-right font-semibold">
-                            Precio
-                          </th>
-                          <th scope="col" className="px-4 py-3 text-right font-semibold">
-                            Subtotal
-                          </th>
-                          <th scope="col" className="rounded-r-xl px-4 py-3 text-center font-semibold">
-                            Acciones
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cart.map((item) => (
-                          <tr key={item.id} className="text-[var(--foreground)]">
-                            <th
-                              scope="row"
-                              className="border-b border-[var(--border)] px-4 py-4 font-semibold"
+            <section
+              aria-label="Productos de la venta"
+              className="mt-5 rounded-2xl border border-[#344b6b] bg-[#061226]/75"
+            >
+              <div
+                role="region"
+                aria-labelledby="cart-caption"
+                tabIndex={0}
+                className="hidden max-w-full overflow-x-auto rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 sm:block"
+              >
+                <table className="w-full min-w-[43rem] border-separate border-spacing-0 text-left">
+                  <caption id="cart-caption" className="sr-only">
+                    Productos agregados a la venta
+                  </caption>
+                  <thead className="bg-[#10233d] text-sm text-slate-100">
+                    <tr>
+                      <th scope="col" className="rounded-tl-2xl px-5 py-4 text-center font-bold">
+                        #
+                      </th>
+                      <th scope="col" className="px-5 py-4 font-bold">
+                        Producto
+                      </th>
+                      <th scope="col" className="px-5 py-4 text-center font-bold">
+                        Cantidad
+                      </th>
+                      <th scope="col" className="px-5 py-4 text-right font-bold">
+                        Precio
+                      </th>
+                      <th scope="col" className="rounded-tr-2xl px-5 py-4 text-right font-bold">
+                        Subtotal
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cart.map((item, index) => (
+                      <tr key={item.id} className="text-slate-100">
+                        <td className="border-t border-[#29415f] px-5 py-4 text-center text-slate-400 tabular-nums">
+                          {index + 1}
+                        </td>
+                        <th
+                          scope="row"
+                          className="border-t border-[#29415f] px-5 py-4 font-bold"
+                        >
+                          <div className="flex min-w-0 items-center justify-between gap-3">
+                            <span className="min-w-0 break-words">{item.name}</span>
+                            <button
+                              type="button"
+                              aria-label={`Eliminar ${item.name}`}
+                              onClick={() => handleRemoveProduct(item.id)}
+                              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-red-500/15 hover:text-red-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
                             >
-                              {item.name}
-                            </th>
-                            <td className="border-b border-[var(--border)] px-4 py-4 text-center">
-                              {renderQuantityControls(item)}
-                            </td>
-                            <td className="border-b border-[var(--border)] px-4 py-4 text-right tabular-nums">
-                              {CURRENCY_FORMATTER.format(item.price)}
-                            </td>
-                            <td className="border-b border-[var(--border)] px-4 py-4 text-right font-semibold tabular-nums">
-                              {CURRENCY_FORMATTER.format(
-                                item.price * item.quantity,
-                              )}
-                            </td>
-                            <td className="border-b border-[var(--border)] px-4 py-3 text-center">
-                              <button
-                                type="button"
-                                aria-label={`Eliminar ${item.name}`}
-                                onClick={() => handleRemoveProduct(item.id)}
-                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
-                              >
-                                <Trash2 aria-hidden="true" className="h-5 w-5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                              <Trash2 aria-hidden="true" className="h-5 w-5" />
+                            </button>
+                          </div>
+                        </th>
+                        <td className="border-t border-[#29415f] px-5 py-4 text-center">
+                          {renderQuantityControls(item)}
+                        </td>
+                        <td className="border-t border-[#29415f] px-5 py-4 text-right tabular-nums">
+                          {CURRENCY_FORMATTER.format(item.price)}
+                        </td>
+                        <td className="border-t border-[#29415f] px-5 py-4 text-right font-bold tabular-nums">
+                          {CURRENCY_FORMATTER.format(item.price * item.quantity)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {cart.length === 0 ? (
+                <div className="flex min-h-64 flex-col items-center justify-center px-5 py-10 text-center sm:min-h-72">
+                  <div
+                    aria-hidden="true"
+                    className="flex h-20 w-20 items-center justify-center rounded-2xl border border-slate-500/20 bg-slate-300/10 text-slate-100"
+                  >
+                    <ShoppingCart className="h-10 w-10" />
                   </div>
-                </>
+                  <h2 className="mt-5 text-xl font-extrabold text-white sm:text-2xl">
+                    No hay productos en la venta.
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-300 sm:text-base">
+                    Busca un producto por su nombre y agrégalo.
+                  </p>
+                </div>
+              ) : (
+                <div
+                  aria-label="Productos agregados a la venta en móvil"
+                  className="space-y-3 p-3 sm:hidden"
+                >
+                  {cart.map((item) => (
+                    <article
+                      key={item.id}
+                      aria-label={item.name}
+                      className="rounded-xl border border-[#2f4665] bg-[#0a1b34] p-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <h3 className="min-w-0 break-words font-bold text-white">
+                          {item.name}
+                        </h3>
+                        <button
+                          type="button"
+                          aria-label={`Eliminar ${item.name}`}
+                          onClick={() => handleRemoveProduct(item.id)}
+                          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-red-500/15 hover:text-red-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
+                        >
+                          <Trash2 aria-hidden="true" className="h-5 w-5" />
+                        </button>
+                      </div>
+                      <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                        <div className="col-span-2 flex items-center justify-between gap-2">
+                          <dt className="text-slate-400">Cantidad</dt>
+                          <dd>{renderQuantityControls(item)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-400">Precio</dt>
+                          <dd className="mt-1 font-semibold text-slate-100 tabular-nums">
+                            {CURRENCY_FORMATTER.format(item.price)}
+                          </dd>
+                        </div>
+                        <div className="text-right">
+                          <dt className="text-slate-400">Subtotal</dt>
+                          <dd className="mt-1 font-bold text-white tabular-nums">
+                            {CURRENCY_FORMATTER.format(item.price * item.quantity)}
+                          </dd>
+                        </div>
+                      </dl>
+                    </article>
+                  ))}
+                </div>
               )}
-            </div>
+            </section>
           </div>
 
-          <aside className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 lg:sticky lg:top-6 lg:p-6">
-            <div className="rounded-2xl border border-blue-500/15 bg-gradient-to-br from-cyan-500/10 via-blue-500/10 to-indigo-500/10 p-6">
-              <div className="flex items-center gap-3 text-[var(--foreground)]">
-                <BadgeDollarSign
-                  aria-hidden="true"
-                  className="h-6 w-6 text-[var(--primary)]"
-                />
-                <h2 className="text-xl font-bold">Total</h2>
+          <aside className="rounded-[1.4rem] border border-[#344b6b] bg-[#071329]/90 p-4 shadow-2xl shadow-black/30 backdrop-blur-sm xl:sticky xl:top-6 sm:p-5">
+            <section
+              aria-labelledby="pos-summary-title"
+              className="rounded-2xl border border-[#29415f] bg-gradient-to-br from-[#0b1a31] to-[#10223d] p-5"
+            >
+              <div className="flex items-center gap-3">
+                <BadgeDollarSign aria-hidden="true" className="h-6 w-6 text-cyan-300" />
+                <h2 id="pos-summary-title" className="text-xl font-extrabold text-white">
+                  Resumen de venta
+                </h2>
               </div>
-              <output
-                name="total"
-                aria-label="Total de la venta"
-                className="mt-5 block break-words text-4xl font-black tracking-tight text-[var(--foreground)] tabular-nums sm:text-5xl"
-              >
-                {formattedTotal}
-              </output>
-              <p className="mt-3 text-sm text-[var(--muted-foreground)]">
-                {cart.length} {cart.length === 1 ? "producto" : "productos"} en
-                la venta
+              <p className="mt-2 text-sm text-slate-300">
+                {cart.length} {cart.length === 1 ? "línea" : "líneas"} •{" "}
+                {totalUnits} {totalUnits === 1 ? "unidad" : "unidades"}
               </p>
-            </div>
+              <div className="mt-5 border-t border-[#38506e] pt-4 text-right">
+                <span className="block text-sm text-slate-300">Total</span>
+                <output
+                  name="total"
+                  aria-label="Total de la venta"
+                  className="mt-1 block break-words text-4xl font-black tracking-tight text-white tabular-nums sm:text-5xl"
+                >
+                  {formattedTotal}
+                </output>
+              </div>
+            </section>
 
             <button
               type="submit"
-              className="mt-5 flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-[var(--primary)] px-5 py-4 text-lg font-bold text-white shadow-lg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="mt-5 flex min-h-16 w-full items-center justify-center gap-3 rounded-xl bg-gradient-to-r from-cyan-400 to-cyan-600 px-5 py-4 text-lg font-black text-[#03111f] shadow-xl shadow-cyan-950/40 transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
             >
               <ReceiptText aria-hidden="true" className="h-6 w-6" />
               <span>Facturar</span>
-              <span className="text-sm font-semibold opacity-80">
-                {formattedTotal}
-              </span>
             </button>
 
-            <div className="mt-5 flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] p-4">
+            <div className="mt-4 flex items-start gap-3 rounded-xl border border-[#2f4665] bg-[#0a1b34] p-4">
               <Banknote
                 aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
+                className="mt-0.5 h-5 w-5 shrink-0 text-cyan-300"
               />
-              <p className="text-sm leading-6 text-[var(--muted-foreground)]">
-                Esta pantalla es una demostración local. Ventas se guardan en
-                IndexedDB de este dispositivo; no se envían.
+              <p className="text-sm leading-6 text-slate-300">
+                Catálogo y ventas se guardan localmente en este dispositivo.
               </p>
             </div>
 
             <p
               role="status"
               aria-live="polite"
-              className="mt-4 min-h-12 text-sm leading-6 text-[var(--foreground)]"
+              className="mt-4 min-h-12 text-sm leading-6 text-slate-200"
             >
               {status}
             </p>
@@ -794,44 +825,44 @@ export default function PuntoVenta() {
 
         <section
           aria-labelledby="completed-sales-title"
-          className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-5 shadow-xl shadow-slate-950/5 md:p-6"
+          className="mt-5 rounded-[1.4rem] border border-[#344b6b] bg-[#071329]/90 p-5 shadow-2xl shadow-black/25 md:p-6"
         >
           {salesError ? (
-            <p role="alert" className="mb-4 text-sm font-medium text-red-600">
+            <p role="alert" className="mb-4 text-sm font-semibold text-red-300">
               {salesError}
             </p>
           ) : null}
           <details>
             <summary
               id="completed-sales-title"
-              className="cursor-pointer text-lg font-bold text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--primary)]"
+              className="cursor-pointer text-lg font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-300"
             >
               Ventas realizadas ({completedSales.length})
             </summary>
             {isSalesLoading ? (
-              <p className="mt-4 text-sm text-[var(--muted-foreground)]">
+              <p className="mt-4 text-sm text-slate-300">
                 Cargando ventas guardadas...
               </p>
             ) : completedSales.length === 0 ? (
-              <p className="mt-4 text-sm text-[var(--muted-foreground)]">
+              <p className="mt-4 text-sm text-slate-300">
                 Aún no hay ventas guardadas en este dispositivo.
               </p>
             ) : (
-              <ul className="mt-4 divide-y divide-[var(--border)]">
+              <ul className="mt-4 divide-y divide-[#2f4665]">
                 {completedSales.map((sale) => (
                   <li key={sale.id} className="py-4 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <h3 className="font-semibold text-[var(--foreground)]">
+                      <h3 className="font-semibold text-white">
                         {sale.customer} · {sale.saleType === "cash" ? "Contado" : "Crédito"}
                       </h3>
                       <time
                         dateTime={sale.createdAt}
-                        className="text-sm text-[var(--muted-foreground)]"
+                        className="text-sm text-slate-400"
                       >
                         {new Date(sale.createdAt).toLocaleString("es-CR")}
                       </time>
                     </div>
-                    <ul className="mt-2 space-y-1 text-sm text-[var(--muted-foreground)]">
+                    <ul className="mt-2 space-y-1 text-sm text-slate-300">
                       {sale.items.map((item) => (
                         <li key={item.id}>
                           {item.quantity} × {item.name} —{" "}
@@ -840,16 +871,16 @@ export default function PuntoVenta() {
                       ))}
                     </ul>
                     <div className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-                      <span className="font-semibold text-[var(--foreground)]">
+                      <span className="font-semibold text-white">
                         Total: {CURRENCY_FORMATTER.format(sale.total)}
                       </span>
                       {sale.saleType === "cash" ? (
-                        <span className="text-[var(--muted-foreground)]">
+                        <span className="text-slate-300">
                           Recibido: {CURRENCY_FORMATTER.format(sale.received)} ·
                           Vuelto: {CURRENCY_FORMATTER.format(sale.change)}
                         </span>
                       ) : (
-                        <span className="text-[var(--muted-foreground)]">
+                        <span className="text-slate-300">
                           Pendiente: {CURRENCY_FORMATTER.format(sale.total)}
                         </span>
                       )}
@@ -867,13 +898,13 @@ export default function PuntoVenta() {
                   setSalesError("");
                   setIsClearSalesModalOpen(true);
                 }}
-                className="min-h-11 rounded-lg border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-600 transition-colors hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
+                className="min-h-11 rounded-xl border border-red-400/40 px-4 py-2 text-sm font-bold text-red-300 transition hover:bg-red-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
               >
                 Limpiar ventas
               </button>
             </div>
           ) : null}
-          <p className="mt-5 border-t border-[var(--border)] pt-4 text-right text-lg font-bold text-[var(--foreground)]">
+          <p className="mt-5 border-t border-[#2f4665] pt-4 text-right text-lg font-extrabold text-white">
             Total de ventas: {CURRENCY_FORMATTER.format(completedSalesTotal)}
           </p>
         </section>

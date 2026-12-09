@@ -13,6 +13,7 @@
   const MODAL_PAYMENT_FONT_SIZE_MAX = 36;
   const MODAL_PAYMENT_CARRYOVER_FONT_SIZE_MIN = 12;
   const MODAL_PAYMENT_CARRYOVER_FONT_SIZE_MAX = 72;
+  const TIME_VALUE_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   const MODAL_PAYMENT_INPUT_HEIGHT_LEVELS = Object.freeze([
     "normal",
     "alto",
@@ -64,6 +65,7 @@
     tmhCerrarImpresionConticaMessage:
       "Recuerde consultar si desea la factura impresa",
     tmhImpresionAutomaticaConticaEnabled: false,
+    tmhImpresionAutomaticaConticaStartTime: "17:00",
     tmhDividirEfectivoEnabled: false,
     tmhMoverPagoEnabled: false,
     tmhModalPagoEnabled: false,
@@ -150,6 +152,12 @@
     return [...new Set(source.filter((item) => typeof item === "string"))];
   }
 
+  function normalizeTimeValue(value, fallback) {
+    return typeof value === "string" && TIME_VALUE_PATTERN.test(value)
+      ? value
+      : fallback;
+  }
+
   function normalizeSettings(raw = {}) {
     return Object.fromEntries(
       Object.entries(DEFAULT_SETTINGS).map(([key, fallback]) => [
@@ -162,6 +170,8 @@
               ? normalizeModalPaymentCarryoverFontSizePx(raw?.[key], fallback)
             : key === "tmhModalPagoInputHeightLevel"
               ? normalizeModalPaymentInputHeightLevel(raw?.[key], fallback)
+              : key === "tmhImpresionAutomaticaConticaStartTime"
+                ? normalizeTimeValue(raw?.[key], fallback)
           : TICKET_FONT_WEIGHT_KEYS.has(key)
             ? normalizeTicketFontWeight(raw?.[key], fallback)
             : TICKET_FONT_FAMILY_KEYS.has(key)
@@ -205,6 +215,10 @@
     return typeof next === "string" && next.trim() ? next.trim() : undefined;
   }
 
+  function readChangedTimeValue(changes, key) {
+    return normalizeTimeValue(changes?.[key]?.newValue, undefined);
+  }
+
   function readChangedModalPaymentFontSizePx(changes, key) {
     const next = changes?.[key]?.newValue;
     return normalizeModalPaymentFontSizePx(next, undefined);
@@ -243,10 +257,12 @@
     normalizeModalPaymentCarryoverFontSizePx,
     normalizeModalPaymentInputHeightLevel,
     normalizeStringArray,
+    normalizeTimeValue,
     readChangedSetting,
     readChangedPositiveInteger,
     readChangedNonNegativeInteger,
     readChangedNonEmptyString,
+    readChangedTimeValue,
     readChangedModalPaymentFontSizePx,
     readChangedModalPaymentCarryoverFontSizePx,
     readChangedModalPaymentInputHeightLevel,

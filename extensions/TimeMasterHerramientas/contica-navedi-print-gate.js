@@ -21,6 +21,7 @@
     const WebSocketConstructor = windowRef.WebSocket;
     const MessageEventConstructor = windowRef.MessageEvent;
     let enabled = false;
+    let suppressAll = false;
     let armed = false;
     let expiresAt = 0;
     let resetTimer = null;
@@ -41,7 +42,15 @@
 
     function setEnabled(nextEnabled) {
       enabled = nextEnabled === true;
-      if (!enabled) reset();
+      if (!enabled) {
+        suppressAll = false;
+        reset();
+      }
+    }
+
+    function setSuppressAll(nextSuppressAll) {
+      suppressAll = enabled && nextSuppressAll === true;
+      if (suppressAll) reset();
     }
 
     function handleKeydown(event) {
@@ -55,6 +64,7 @@
         reset();
         return;
       }
+      if (suppressAll) return;
       if (event?.key !== "Enter") return;
 
       reset();
@@ -70,12 +80,15 @@
       }
     }
 
-    function hasActiveIntent() {
-      if (!enabled || !armed) return false;
+    function hasActiveOmission() {
+      if (!enabled) return false;
       if (!isPOS()) {
+        suppressAll = false;
         reset();
         return false;
       }
+      if (suppressAll) return true;
+      if (!armed) return false;
       if (now() > expiresAt) {
         reset();
         return false;
@@ -114,7 +127,7 @@
       originalSend = prototype.send;
       interceptedSend = function controlledNavediSend(data) {
         if (
-          !hasActiveIntent() ||
+          !hasActiveOmission() ||
           this.url !== NAVEDI_URL ||
           this.readyState !== WebSocketConstructor.OPEN
         ) {
@@ -124,10 +137,9 @@
         const request = isEligibleRequest(data);
         if (!request) return originalSend.apply(this, arguments);
 
-        reset();
-        const socket = this;
+        if (!suppressAll) reset();
         windowRef.setTimeout?.(() => {
-          socket.dispatchEvent(
+          this.dispatchEvent(
             new MessageEventConstructor("message", {
               data: JSON.stringify({ uid: request.uid }),
               origin: NAVEDI_ORIGIN,
@@ -152,6 +164,12 @@
 
     function handleSetting(event) {
       setEnabled(event?.detail?.enabled === true);
+      setSuppressAll(event?.detail?.suppressAll === true);
+    }
+
+    function clearOmissionState() {
+      suppressAll = false;
+      reset();
     }
 
     function start() {
@@ -159,7 +177,7 @@
       started = true;
       documentRef.addEventListener(SETTING_EVENT, handleSetting);
       documentRef.addEventListener("keydown", handleKeydown, true);
-      windowRef.addEventListener?.("pagehide", reset);
+      windowRef.addEventListener?.("pagehide", clearOmissionState);
       installSendInterceptor();
     }
 
@@ -168,7 +186,7 @@
       started = false;
       documentRef.removeEventListener(SETTING_EVENT, handleSetting);
       documentRef.removeEventListener("keydown", handleKeydown, true);
-      windowRef.removeEventListener?.("pagehide", reset);
+      windowRef.removeEventListener?.("pagehide", clearOmissionState);
       setEnabled(false);
       restoreSend();
     }

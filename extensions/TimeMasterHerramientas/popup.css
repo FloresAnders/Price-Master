@@ -355,6 +355,10 @@ h1 {
   font: inherit;
 }
 
+.delay-field input[type="time"] {
+  width: 112px;
+}
+
 .delay-field input:focus-visible {
   border-color: #168a52;
   outline: 3px solid rgb(22 138 82 / 18%);

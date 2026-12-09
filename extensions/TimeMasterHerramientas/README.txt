@@ -22,7 +22,7 @@ CONTROLES Y VALORES INICIALES
 - Vincular TABs entre cuentas: desactivado; rango inicial de 1 a 20.
 - Facturas visibles en Contica: desactivado; 3 pestañas adicionales.
 - Cierre del modal de impresión en Contica: desactivado.
-- Omitir impresión con Ctrl/Shift+Enter en Contica: desactivado.
+- Omitir impresión en Contica: desactivado; botón horario desde las 05:00 PM.
 - División de efectivo en Contica: desactivada.
 - Movimiento entre medios de pago en Contica: desactivado.
 - Modal de monto de pago en Contica: desactivado; sus cinco opciones también.
@@ -88,6 +88,12 @@ Sitio: https://contica.app/app/modules/punto_de_venta/*
 Desactivada por defecto. Enter funciona normalmente. Ctrl+Enter o Shift+Enter
 arma la omisión del próximo tiquete electrónico enviado a Navedi. La intención
 vence después de 15 segundos, se consume una sola vez y Escape la cancela.
+
+La hora inicial es 05:00 PM y puede cambiarse desde el popup. Desde esa hora
+hasta las 11:59 PM aparece un botón inmediatamente antes de Ventas. Al activarlo,
+omite todos los tiquetes electrónicos elegibles. El botón vuelve a inactivo al
+recargar, salir del punto de venta, desactivar la herramienta o llegar a
+medianoche; la hora configurada sí permanece guardada.
 
 Solo actúa en el punto de venta y sobre solicitudes print enviadas a
 wss://localhost:8181/ que contienen TIQUETE ELECTRÓNICO. No cambia el pago, el

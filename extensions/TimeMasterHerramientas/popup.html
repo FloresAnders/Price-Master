@@ -65,10 +65,15 @@
           </label>
         </div>
 
-        <label class="feature" for="tmhImpresionAutomaticaConticaEnabled-toggle">
-          <span class="feature__copy"><strong>Omitir impresión con Ctrl/Shift+Enter</strong><small>Enter funciona normal; Ctrl+Enter o Shift+Enter omite el próximo tiquete electrónico durante 15 segundos. Escape cancela.</small></span>
-          <span class="feature__control"><span id="tmhImpresionAutomaticaConticaEnabled-status" class="status" aria-live="polite">Desactivado</span><span class="switch"><input id="tmhImpresionAutomaticaConticaEnabled-toggle" type="checkbox" role="switch"><span class="slider" aria-hidden="true"></span></span></span>
-        </label>
+        <div class="feature feature--stacked">
+          <div class="feature__row">
+            <span class="feature__copy"><strong id="tmhImpresionAutomaticaContica-title">Omitir impresión con Ctrl/Shift+Enter</strong><small>Enter funciona normal; Ctrl+Enter o Shift+Enter omite el próximo tiquete electrónico durante 15 segundos. Escape cancela.</small></span>
+            <span class="feature__control"><span id="tmhImpresionAutomaticaConticaEnabled-status" class="status" aria-live="polite">Desactivado</span><label class="switch" for="tmhImpresionAutomaticaConticaEnabled-toggle"><input id="tmhImpresionAutomaticaConticaEnabled-toggle" type="checkbox" role="switch" aria-labelledby="tmhImpresionAutomaticaContica-title"><span class="slider" aria-hidden="true"></span></label></span>
+          </div>
+          <label class="delay-field" for="tmhImpresionAutomaticaConticaStartTime-input">
+            <span>Mostrar desde</span><span class="delay-field__input"><input id="tmhImpresionAutomaticaConticaStartTime-input" type="time" step="60" aria-describedby="tmhImpresionAutomaticaConticaStartTime-status"></span><span id="tmhImpresionAutomaticaConticaStartTime-status" class="delay-field__status" aria-live="polite"></span>
+          </label>
+        </div>
 
         <label class="feature" for="tmhDividirEfectivoEnabled-toggle">
           <span class="feature__copy"><strong>Dividir efectivo</strong><small>Calcula montos escritos como 7500/2 en USD o CRC.</small></span>

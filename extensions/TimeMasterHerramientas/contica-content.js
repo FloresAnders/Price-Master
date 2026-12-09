@@ -19,6 +19,9 @@
   const modalPago = isCommonJs
     ? null
     : root.TimeMasterHerramientasModalPago;
+  const printSchedule = isCommonJs
+    ? null
+    : root.TimeMasterHerramientasConticaPrintSchedule;
   const PRINT_SHORTCUT_EVENT =
     "tmh-contica-navedi-print-shortcut-setting";
   const MODAL_PAGO_FORMAT_EVENT =
@@ -29,6 +32,26 @@
   if (isCommonJs) {
     module.exports = api;
   } else if (root.document && root.chrome?.storage) {
+    const printShortcutState = { enabled: false, suppressAll: false };
+    function dispatchPrintShortcutState() {
+      root.document.dispatchEvent(
+        new root.CustomEvent(PRINT_SHORTCUT_EVENT, {
+          detail: { ...printShortcutState },
+        }),
+      );
+    }
+    const printShortcutBridge = {
+      setEnabled(enabled) {
+        printShortcutState.enabled = enabled === true;
+        if (!printShortcutState.enabled) printShortcutState.suppressAll = false;
+        dispatchPrintShortcutState();
+      },
+      setSuppressAll(suppressAll) {
+        printShortcutState.suppressAll =
+          printShortcutState.enabled && suppressAll === true;
+        dispatchPrintShortcutState();
+      },
+    };
     api
       .createConticaController({
         storage: root.chrome.storage,
@@ -59,15 +82,17 @@
             );
           },
         },
-        printShortcutBridge: {
-          setEnabled(enabled) {
-            root.document.dispatchEvent(
-              new root.CustomEvent(PRINT_SHORTCUT_EVENT, {
-                detail: { enabled: enabled === true },
-              }),
-            );
-          },
-        },
+        printShortcutBridge,
+        printScheduleController:
+          printSchedule.createScheduledPrintOmissionController(
+            root,
+            root.document,
+            {
+              onSuppressionChange(active) {
+                printShortcutBridge.setSuppressAll(active);
+              },
+            },
+          ),
         settings,
       })
       .start();
@@ -100,6 +125,8 @@
   const MODAL_PAGO_HEIGHT_SETTING_KEY = "tmhModalPagoHeightPx";
   const PRINT_SHORTCUT_SETTING_KEY =
     "tmhImpresionAutomaticaConticaEnabled";
+  const PRINT_SHORTCUT_START_TIME_SETTING_KEY =
+    "tmhImpresionAutomaticaConticaStartTime";
 
   function createConticaController({
     storage,
@@ -110,6 +137,7 @@
     paymentModalController,
     paymentModalFormatBridge,
     printShortcutBridge,
+    printScheduleController,
     settings,
   }) {
     const settingsCore = settings || settingsApi;
@@ -137,7 +165,15 @@
       setCarryoverValueFontSizePx() {},
       setSavedSize() {},
     };
-    const printShortcut = printShortcutBridge || { setEnabled() {} };
+    const printShortcut = printShortcutBridge || {
+      setEnabled() {},
+      setSuppressAll() {},
+    };
+    const printSchedule = printScheduleController || {
+      start() {},
+      stop() {},
+      setStartTime() {},
+    };
     const paymentModalFormat = paymentModalFormatBridge || { setEnabled() {} };
     const changedDuringInitialLoad = new Set();
     let started = false;
@@ -228,6 +264,12 @@
 
     function applyPrintShortcutEnabled(enabled) {
       printShortcut.setEnabled(enabled === true);
+      if (enabled) printSchedule.start();
+      else printSchedule.stop();
+    }
+
+    function applyPrintShortcutStartTime(startTime) {
+      printSchedule.setStartTime(startTime);
     }
 
     function handleStorageChange(changes, areaName) {
@@ -370,6 +412,16 @@
         }
         applyPrintShortcutEnabled(printShortcutEnabled);
       }
+      const printShortcutStartTime = settingsCore.readChangedTimeValue(
+        changes,
+        PRINT_SHORTCUT_START_TIME_SETTING_KEY,
+      );
+      if (printShortcutStartTime !== undefined) {
+        if (!settingsLoaded) {
+          changedDuringInitialLoad.add(PRINT_SHORTCUT_START_TIME_SETTING_KEY);
+        }
+        applyPrintShortcutStartTime(printShortcutStartTime);
+      }
     }
 
     function start() {
@@ -445,7 +497,22 @@
           applyModalPagoEnabled(normalized[MODAL_PAGO_SETTING_KEY]);
         }
         if (!changedDuringInitialLoad.has(PRINT_SHORTCUT_SETTING_KEY)) {
+          if (
+            !changedDuringInitialLoad.has(
+              PRINT_SHORTCUT_START_TIME_SETTING_KEY,
+            )
+          ) {
+            applyPrintShortcutStartTime(
+              normalized[PRINT_SHORTCUT_START_TIME_SETTING_KEY],
+            );
+          }
           applyPrintShortcutEnabled(normalized[PRINT_SHORTCUT_SETTING_KEY]);
+        } else if (
+          !changedDuringInitialLoad.has(PRINT_SHORTCUT_START_TIME_SETTING_KEY)
+        ) {
+          applyPrintShortcutStartTime(
+            normalized[PRINT_SHORTCUT_START_TIME_SETTING_KEY],
+          );
         }
         settingsLoaded = true;
         changedDuringInitialLoad.clear();
@@ -465,6 +532,7 @@
       paymentShortcut.stop();
       paymentModal.stop();
       paymentModalFormat.setEnabled(false);
+      printSchedule.stop();
       printShortcut.setEnabled(false);
     }
 
