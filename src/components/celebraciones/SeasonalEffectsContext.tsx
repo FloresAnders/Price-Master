@@ -196,10 +196,30 @@ export function SeasonalEffectsProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Valor seguro para cuando el provider no está montado (por ejemplo, si un
+// árbol de despliegue queda desalineado). Un efecto decorativo nunca debe
+// tumbar la aplicación: sin provider, las celebraciones quedan apagadas.
+const fallbackContextValue: SeasonalEffectsContextValue = {
+  settings: DEFAULT_SEASONAL_EFFECTS_SETTINGS,
+  loading: false,
+  error: null,
+  previewId: null,
+  activeFestivityId: null,
+  setPreviewId: () => {},
+  saveSettings: async () => {
+    throw new Error("La configuración de celebraciones no está disponible.");
+  },
+};
+
 export function useSeasonalEffects(): SeasonalEffectsContextValue {
   const context = useContext(SeasonalEffectsContext);
   if (!context) {
-    throw new Error("useSeasonalEffects debe utilizarse dentro de SeasonalEffectsProvider.");
+    if (typeof window !== "undefined") {
+      console.warn(
+        "useSeasonalEffects se usó sin SeasonalEffectsProvider; se aplican valores seguros.",
+      );
+    }
+    return fallbackContextValue;
   }
   return context;
 }

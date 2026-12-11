@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "timemaster-";
-const STATIC_CACHE = `${CACHE_PREFIX}static-v2`;
+const STATIC_CACHE = `${CACHE_PREFIX}static-v3`;
 const OFFLINE_URL = "/offline.html";
 const APP_SHELL_URL = "/";
 const PRECACHE_URLS = [

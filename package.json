@@ -14,7 +14,7 @@
     "backfill:factura-pending-index": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backfill-factura-pending-index.mjs",
     "backfill:solicitudes-empresa-key": "node scripts/backfill-solicitudes-empresa-key.mjs",
     "audit:fondo-embedded-movements": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/audit-fondo-embedded-movements.mjs",
-    "dev": "next dev",
+    "dev": "next dev -p 3000",
     "build": "next build",
     "build:apk": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1",
     "vercel-build": "node scripts/validate-firestore-database-target.mjs && next build && node scripts/deploy-firestore-rules.mjs",
