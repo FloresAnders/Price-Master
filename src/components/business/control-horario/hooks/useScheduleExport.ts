@@ -11,6 +11,11 @@ import {
   sumDelifoodHoursForDays,
 } from "../delifoodShiftHours";
 import type { ConfiguredShiftHours } from "@/utils/companyShiftHours";
+import {
+  formatCalendarDayLabel,
+  type CalendarDay,
+  type SchedulePeriod,
+} from "../calendarPeriod";
 
 interface Props {
   user: { name?: string; role?: string } | null;
@@ -18,12 +23,14 @@ interface Props {
   empresa: string;
   empresas: { value: string; label?: string }[];
   daysToShow: number[];
+  calendarDays: CalendarDay[];
   fullMonthView: boolean;
   viewMode: "first" | "second";
   monthName: string;
+  periodLabel: string;
   month: number;
   year: number;
-  selectedPeriod: "1-15" | "16-30" | "monthly";
+  selectedPeriod: SchedulePeriod;
   isDelifoodEmpresa: boolean;
   configuredShiftHours: ConfiguredShiftHours | null;
   scheduleData: ScheduleData;
@@ -84,8 +91,8 @@ const dateKey = (year: number, month: number, day: number) =>
 
 export function useScheduleExport(props: Props) {
   const {
-    user, names, empresa, empresas, daysToShow, fullMonthView, viewMode,
-    monthName, month, year, selectedPeriod, isDelifoodEmpresa,
+    user, names, empresa, empresas, daysToShow, calendarDays, fullMonthView, viewMode,
+    monthName, periodLabel, month, year, selectedPeriod, isDelifoodEmpresa,
     configuredShiftHours, scheduleData, delifoodHoursData, showToast,
   } = props;
 
@@ -465,9 +472,15 @@ export function useScheduleExport(props: Props) {
 
       ctx.font = "20px Arial";
       ctx.fillStyle = "#4b5563";
-      const periodText = fullMonthView ? "Mes Completo" : viewMode === "first" ? "Primera Quincena (1-15)" : "Segunda Quincena (16-fin)";
+      const periodText = selectedPeriod === "16-15"
+        ? periodLabel
+        : fullMonthView
+          ? "Mes Completo"
+          : viewMode === "first"
+            ? "Primera Quincena (1-15)"
+            : "Segunda Quincena (16-fin)";
       ctx.fillText(`Empresa: ${empresas.find((l) => l.value === empresa)?.label || empresa}`, canvas.width / 2, yPos); yPos += 35;
-      ctx.fillText(`Período: ${monthName} - ${periodText}`, canvas.width / 2, yPos); yPos += 35;
+      ctx.fillText(`Período: ${selectedPeriod === "16-15" ? periodText : `${monthName} - ${periodText}`}`, canvas.width / 2, yPos); yPos += 35;
       ctx.fillText(`Exportado por: ${user?.name} (SuperAdmin)`, canvas.width / 2, yPos); yPos += 35;
       ctx.fillText(new Date().toLocaleDateString("es-CR", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }), canvas.width / 2, yPos);
       yPos += 60;
@@ -484,13 +497,13 @@ export function useScheduleExport(props: Props) {
       ctx.fillText("Empleado", marginX + empNameW / 2, tableY + cellH / 2 + 6);
 
       const daysX = marginX + empNameW;
-      daysToShow.forEach((day, idx) => {
+      calendarDays.forEach((date, idx) => {
         const x = daysX + idx * cellW;
         ctx.fillStyle = "#f8fafc";
         ctx.fillRect(x, tableY, cellW, cellH);
         ctx.strokeRect(x, tableY, cellW, cellH);
         ctx.fillStyle = "#1f2937";
-        ctx.fillText(day.toString(), x + cellW / 2, tableY + cellH / 2 + 6);
+        ctx.fillText(formatCalendarDayLabel(date, selectedPeriod === "16-15"), x + cellW / 2, tableY + cellH / 2 + 6);
       });
 
       const sumX = daysX + dayCount * cellW;
@@ -522,7 +535,8 @@ export function useScheduleExport(props: Props) {
         ctx.textAlign = "left";
         ctx.fillText(empName, marginX + 10, yPos + cellH / 2 + 6);
 
-        daysToShow.forEach((day, di) => {
+        calendarDays.forEach((date, di) => {
+          const day = date.day;
           const x = daysX + di * cellW;
           if (isDelifoodEmpresa) {
             const shift = scheduleData[empName]?.[day.toString()] || "";
@@ -580,7 +594,8 @@ export function useScheduleExport(props: Props) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${isDelifoodEmpresa ? "horas-delifood" : "horarios"}-${empresa}-${monthName.replace(/\s+/g, "_")}-${new Date().toISOString().split("T")[0]}.png`;
+        const exportPeriod = (selectedPeriod === "16-15" ? periodLabel : monthName).replace(/\s+/g, "_");
+        a.download = `${isDelifoodEmpresa ? "horas-delifood" : "horarios"}-${empresa}-${exportPeriod}-${new Date().toISOString().split("T")[0]}.png`;
         document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
         showToast("Horarios exportados como imagen", "success");
       }, "image/png");
@@ -602,8 +617,8 @@ export function useScheduleExport(props: Props) {
       const div = document.createElement("div");
       div.style.cssText = "position:absolute;left:-9999px;top:0;z-index:-1000;background:#fff;color:#171717;padding:32px;border-radius:18px;font-family:Arial,sans-serif;min-width:340px";
 
-      let html = `<h2 style="font-size:1.2rem;font-weight:bold;text-align:center;margin-bottom:1rem;">Horario - ${empresa}</h2><table style="width:100%;border-collapse:collapse;font-size:1rem;"><thead><tr><th style="border:1px solid #d1d5db;padding:6px 10px;background:#f3f4f6;">Nombre</th>`;
-      daysToShow.forEach((d) => { html += `<th style="border:1px solid #d1d5db;padding:6px 10px;background:#f3f4f6;">${d}</th>`; });
+      let html = `<h2 style="font-size:1.2rem;font-weight:bold;text-align:center;margin-bottom:0.4rem;">Horario - ${empresa}</h2><p style="text-align:center;margin:0 0 1rem;">${escapeHtml(periodLabel)}</p><table style="width:100%;border-collapse:collapse;font-size:1rem;"><thead><tr><th style="border:1px solid #d1d5db;padding:6px 10px;background:#f3f4f6;">Nombre</th>`;
+      calendarDays.forEach((date) => { html += `<th style="border:1px solid #d1d5db;padding:6px 10px;background:#f3f4f6;">${formatCalendarDayLabel(date, selectedPeriod === "16-15")}</th>`; });
       html += `<th style="border:1px solid #d1d5db;padding:6px 10px;background:#e0f2fe;color:#1565c0;font-weight:bold;">${isDelifoodEmpresa ? "Total Horas" : "Días Trab."}</th></tr></thead><tbody>`;
 
       names.forEach((name) => {
@@ -619,7 +634,8 @@ export function useScheduleExport(props: Props) {
           sv = daysToShow.filter((d) => ["N", "D"].includes(scheduleData?.[name]?.[d.toString()] || "")).length;
         }
         html += `<tr><td style="border:1px solid #d1d5db;padding:6px 10px;font-weight:bold;background:#f3f4f6;">${name}</td>`;
-        daysToShow.forEach((d) => {
+        calendarDays.forEach((date) => {
+          const d = date.day;
           if (isDelifoodEmpresa) {
             const shift = scheduleData?.[name]?.[d.toString()] || "";
             const cell = getDelifoodExportCell(shift);
@@ -646,8 +662,15 @@ export function useScheduleExport(props: Props) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const suffix = selectedPeriod === "monthly" ? "mensual" : selectedPeriod === "1-15" ? "primera_quincena" : "segunda_quincena";
-      a.download = `${isDelifoodEmpresa ? "horas_delifood" : "horario"}_${empresa}_${monthName}_${year}_${suffix}.png`;
+      const suffix = selectedPeriod === "monthly"
+        ? "mensual"
+        : selectedPeriod === "1-15"
+          ? "primera_quincena"
+          : selectedPeriod === "16-15"
+            ? "periodo_16-15"
+            : "segunda_quincena";
+      const exportPeriod = selectedPeriod === "16-15" ? periodLabel : `${monthName}_${year}`;
+      a.download = `${isDelifoodEmpresa ? "horas_delifood" : "horario"}_${empresa}_${exportPeriod}_${suffix}.png`;
       document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
       showToast("Exportado exitosamente", "success");
     } catch (error) {

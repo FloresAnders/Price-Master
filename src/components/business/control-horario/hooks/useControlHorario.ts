@@ -110,7 +110,7 @@ export function useControlHorario(propUser?: FirestoreUser | null) {
     empresa, namesList: names,
     year: cal.year, month: cal.month,
     selectedPeriod: cal.selectedPeriod, fullMonthView: cal.fullMonthView,
-    daysInMonth: cal.daysInMonth,
+    calendarDays: cal.calendarDays,
     usesConfiguredShiftHours, configuredShiftHours,
     user, assignedEmpresaValue, showToast,
   });
@@ -119,22 +119,22 @@ export function useControlHorario(propUser?: FirestoreUser | null) {
     empresa, empresas, usesConfiguredShiftHours, configuredShiftHours,
     scheduleData: sd.scheduleData, setScheduleData: sd.setScheduleData,
     delifoodHoursData: sd.delifoodHoursData, setDelifoodHoursData: sd.setDelifoodHoursData,
-    year: cal.year, month: cal.month, user, showToast,
+    user, showToast,
   });
 
   useIncompleteDaysAlert({
     empresa, usesConfiguredShiftHours,
-    year: cal.year, month: cal.month,
     selectedPeriod: cal.selectedPeriod, fullMonthView: cal.fullMonthView,
-    daysInMonth: cal.daysInMonth,
+    calendarDays: cal.calendarDays,
     scheduleData: sd.scheduleData, empresas, showToast,
   });
 
   const exp = useScheduleExport({
     user, names, empresa, empresas,
     daysToShow: cal.daysToShow,
+    calendarDays: cal.calendarDays,
     fullMonthView: cal.fullMonthView, viewMode: cal.viewMode,
-    monthName: cal.monthName, month: cal.month, year: cal.year,
+    monthName: cal.monthName, periodLabel: cal.periodLabel, month: cal.month, year: cal.year,
     selectedPeriod: cal.selectedPeriod,
     isDelifoodEmpresa: usesConfiguredShiftHours,
     configuredShiftHours,
@@ -160,7 +160,7 @@ export function useControlHorario(propUser?: FirestoreUser | null) {
     isExporting: exp.isExporting,
     qrState: exp.qrState, setQrState: exp.setQrState,
     usesConfiguredShiftHours, configuredShiftHours, names,
-    year: cal.year, month: cal.month, monthName: cal.monthName, daysInMonth: cal.daysInMonth, daysToShow: cal.daysToShow,
+    year: cal.year, month: cal.month, monthName: cal.monthName, periodLabel: cal.periodLabel, daysInMonth: cal.daysInMonth, calendarDays: cal.calendarDays, daysToShow: cal.daysToShow,
     delifoodHoursData: sd.delifoodHoursData,
     pendingCellValues: shift.pendingCellValues,
     delifoodModal: shift.delifoodModal, setDelifoodModal: shift.setDelifoodModal,

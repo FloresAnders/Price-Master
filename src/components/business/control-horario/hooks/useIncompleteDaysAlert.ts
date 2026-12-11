@@ -4,15 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { getIncompletePastDaysForMonth, formatIncompletePastDaysMessage } from "../utils";
 import { DUP_WINDOW_MS, STORAGE_KEY_SIGNATURE } from "../constants";
 import type { ScheduleData } from "../types";
+import {
+  groupCalendarDaysByMonth,
+  type CalendarDay,
+  type SchedulePeriod,
+} from "../calendarPeriod";
 
 interface Props {
   empresa: string;
   usesConfiguredShiftHours: boolean;
-  year: number;
-  month: number;
-  selectedPeriod: "1-15" | "16-30" | "monthly";
+  selectedPeriod: SchedulePeriod;
   fullMonthView: boolean;
-  daysInMonth: number;
+  calendarDays: CalendarDay[];
   scheduleData: ScheduleData;
   empresas: { value: string; names?: string[] }[];
   showToast: (msg: string, type: "warning", duration?: number) => void;
@@ -20,8 +23,8 @@ interface Props {
 
 export function useIncompleteDaysAlert(props: Props) {
   const {
-    empresa, usesConfiguredShiftHours, year, month,
-    selectedPeriod, fullMonthView, daysInMonth,
+    empresa, usesConfiguredShiftHours,
+    selectedPeriod, fullMonthView, calendarDays,
     scheduleData, empresas, showToast,
   } = props;
 
@@ -45,27 +48,37 @@ export function useIncompleteDaysAlert(props: Props) {
 
     timerRef.current = window.setTimeout(() => {
       const today = new Date();
-      if (year !== today.getFullYear() || month !== today.getMonth()) return;
-
-      const isCurrentFirst = today.getDate() <= 15;
-      const isViewingCurrent = isCurrentFirst
-        ? selectedPeriod === "1-15" && !fullMonthView
-        : selectedPeriod === "16-30" && !fullMonthView;
+      const isViewingCurrent = calendarDays.some(
+        (date) =>
+          date.year === today.getFullYear() &&
+          date.month === today.getMonth() &&
+          date.day === today.getDate(),
+      );
       if (!isViewingCurrent) return;
 
       const isMonthly = fullMonthView || selectedPeriod === "monthly";
-      const startDay = isMonthly ? 1 : selectedPeriod === "1-15" ? 1 : 16;
-      const endDay = isMonthly ? daysInMonth : selectedPeriod === "1-15" ? 15 : daysInMonth;
+      if (isMonthly) return;
 
-      const incompleteDays = getIncompletePastDaysForMonth(scheduleData, year, month, today, startDay, endDay);
+      const incompleteDates = groupCalendarDaysByMonth(calendarDays).flatMap((range) =>
+        getIncompletePastDaysForMonth(
+          scheduleData,
+          range.year,
+          range.month,
+          today,
+          range.startDay,
+          range.endDay,
+        ).map((day) => calendarDays.find(
+          (date) => date.year === range.year && date.month === range.month && date.day === day,
+        )).filter((date): date is CalendarDay => Boolean(date)),
+      );
 
-      if (!incompleteDays.length) {
+      if (!incompleteDates.length) {
         setIncompletePastDaysSignature("");
         try { sessionStorage.removeItem(STORAGE_KEY_SIGNATURE); } catch { }
         return;
       }
 
-      const sig = `${empresa}|${year}|${month}|${startDay}-${endDay}|${incompleteDays.join(",")}`;
+      const sig = `${empresa}|${selectedPeriod}|${incompleteDates.map((date) => date.key).join(",")}`;
       if (sig === incompletePastDaysSignature) return;
 
       try {
@@ -80,12 +93,15 @@ export function useIncompleteDaysAlert(props: Props) {
         sessionStorage.setItem(STORAGE_KEY_SIGNATURE, JSON.stringify({ sig, at: now }));
       } catch { }
 
-      showToast(formatIncompletePastDaysMessage(incompleteDays), "warning", 30000);
+      const message = selectedPeriod === "16-15"
+        ? `Hay ${incompleteDates.length} día(s) anterior(es) incompleto(s): ${incompleteDates.map((date) => `${date.day}/${date.month + 1}`).join(", ")}. Deben tener ambos turnos N y D asignados.`
+        : formatIncompletePastDaysMessage(incompleteDates.map((date) => date.day));
+      showToast(message, "warning", 30000);
       setIncompletePastDaysSignature(sig);
     }, 250);
 
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
-  }, [empresa, usesConfiguredShiftHours, year, month, selectedPeriod, fullMonthView, daysInMonth, scheduleData, empresas, showToast, incompletePastDaysSignature]);
+  }, [empresa, usesConfiguredShiftHours, selectedPeriod, fullMonthView, calendarDays, scheduleData, empresas, showToast, incompletePastDaysSignature]);
 }

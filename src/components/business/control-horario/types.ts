@@ -54,6 +54,8 @@ export interface ConfirmModalState {
 export interface DelifoodModalState {
   isOpen: boolean;
   employeeName: string;
+  year: number;
+  month: number;
   day: number;
   shift?: string;
   currentHours: number;

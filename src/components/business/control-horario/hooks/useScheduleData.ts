@@ -1,48 +1,62 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { SchedulesService } from "../../../../services/schedules";
 import type { ScheduleEntry } from "../../../../services/schedules";
 import type { ScheduleData, DelifoodHoursData } from "../types";
 import { getDelifoodEffectiveHours } from "../delifoodShiftHours";
 import type { ConfiguredShiftHours } from "@/utils/companyShiftHours";
+import {
+  groupCalendarDaysByMonth,
+  type CalendarDay,
+  type SchedulePeriod,
+} from "../calendarPeriod";
 
 interface Props {
   empresa: string;
   year: number;
   month: number;
-  selectedPeriod: "1-15" | "16-30" | "monthly";
+  selectedPeriod: SchedulePeriod;
   fullMonthView: boolean;
+  calendarDays: CalendarDay[];
   usesConfiguredShiftHours: boolean;
   configuredShiftHours: ConfiguredShiftHours | null;
   user: { role?: string } | null;
   assignedEmpresaValue: string | null;
   showToast: (msg: string, type: "success" | "error" | "warning") => void;
   namesList: string[];
-  daysInMonth: number;
 }
 
 export function useScheduleData(props: Props) {
   const {
-    empresa, year, month, selectedPeriod, fullMonthView,
+    empresa, year, month, selectedPeriod, fullMonthView, calendarDays,
     usesConfiguredShiftHours, configuredShiftHours,
     user, assignedEmpresaValue, showToast,
-    namesList, daysInMonth,
+    namesList,
   } = props;
 
   const [scheduleData, setScheduleData] = useState<ScheduleData>({});
   const [delifoodHoursData, setDelifoodHoursData] = useState<DelifoodHoursData>({});
   const scheduleLoadInFlightKeyRef = useRef<string | null>(null);
+  const namesListRef = useRef(namesList);
+  namesListRef.current = namesList;
+  const namesKey = JSON.stringify(namesList);
 
   const isMonthly = fullMonthView || selectedPeriod === "monthly";
-  const startDay = isMonthly ? 1 : selectedPeriod === "1-15" ? 1 : 16;
-  const endDay = isMonthly ? daysInMonth : selectedPeriod === "1-15" ? 15 : daysInMonth;
+  const monthRanges = useMemo(
+    () => groupCalendarDaysByMonth(calendarDays),
+    [calendarDays],
+  );
+  const rangeKey = monthRanges
+    .map((range) => `${range.year}-${range.month}:${range.startDay}-${range.endDay}`)
+    .join("|");
 
   useEffect(() => {
     const loadScheduleData = async () => {
-      if (!empresa || !namesList.length) return;
+      const employeeNames = namesListRef.current;
+      if (!empresa || !employeeNames.length) return;
 
-      const loadKey = `${empresa}|${year}|${month}|${usesConfiguredShiftHours}|${configuredShiftHours?.dayHours ?? ""}|${configuredShiftHours?.nightHours ?? ""}|${startDay}-${endDay}`;
+      const loadKey = `${empresa}|${usesConfiguredShiftHours}|${configuredShiftHours?.dayHours ?? ""}|${configuredShiftHours?.nightHours ?? ""}|${rangeKey}`;
       if (scheduleLoadInFlightKeyRef.current === loadKey) return;
       scheduleLoadInFlightKeyRef.current = loadKey;
 
@@ -52,14 +66,24 @@ export function useScheduleData(props: Props) {
       }
 
       try {
-        const allEntries: ScheduleEntry[] = isMonthly
+        const allEntries: ScheduleEntry[] = isMonthly && monthRanges.length === 1
           ? await SchedulesService.getSchedulesByLocationYearMonth(empresa, year, month)
-          : await SchedulesService.getSchedulesByLocationYearMonthDayRange(empresa, year, month, startDay, endDay);
+          : (await Promise.all(
+              monthRanges.map((range) =>
+                SchedulesService.getSchedulesByLocationYearMonthDayRange(
+                  empresa,
+                  range.year,
+                  range.month,
+                  range.startDay,
+                  range.endDay,
+                ),
+              ),
+            )).flat();
 
         const newData: ScheduleData = {};
         const newDelifood: DelifoodHoursData = {};
 
-        namesList.forEach((name) => {
+        employeeNames.forEach((name) => {
           newData[name] = {};
           newDelifood[name] = {};
         });
@@ -95,7 +119,7 @@ export function useScheduleData(props: Props) {
     };
 
     loadScheduleData();
-  }, [empresa, year, month, usesConfiguredShiftHours, configuredShiftHours, startDay, endDay, isMonthly, namesList, user, assignedEmpresaValue, showToast]);
+  }, [empresa, year, month, usesConfiguredShiftHours, configuredShiftHours, isMonthly, monthRanges, rangeKey, namesKey, user, assignedEmpresaValue, showToast]);
 
-  return { scheduleData, setScheduleData, delifoodHoursData, setDelifoodHoursData, startDay, endDay };
+  return { scheduleData, setScheduleData, delifoodHoursData, setDelifoodHoursData };
 }

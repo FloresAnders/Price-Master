@@ -13,7 +13,9 @@ import { useControlHorario } from "./hooks/useControlHorario";
 import type { WorkedRangeRow } from "./hooks/useScheduleExport";
 import EmployeeTooltipSummary from "./components/EmployeeTooltipSummary";
 import DelifoodShiftCell from "./components/DelifoodShiftCell";
+import PeriodSelector from "./components/PeriodSelector";
 import { getDelifoodHoursTooltip } from "./delifoodShiftHours";
+import { formatCalendarDayLabel, type SchedulePeriod } from "./calendarPeriod";
 import {
   isUserAdmin, userCanChangeEmpresa,
   getShiftOptions, getCellStyle, getStateLabel,
@@ -154,8 +156,8 @@ export default function ControlHorario({ currentUser }: Props = {}) {
               <div className="flex items-center gap-2">
                 <button onClick={() => h.changeMonth("prev")} className="p-2 rounded-lg hover:bg-[var(--muted)] border border-[var(--input-border)]"><ChevronLeft className="w-5 h-5 text-[var(--foreground)]" /></button>
                 <h4 className="text-lg font-bold capitalize flex items-center gap-2 text-[var(--foreground)]">
-                  {h.monthName}
-                  {h.daysToShow.some((day) => { const d = new Date(h.year, h.month, day); const n = new Date(); n.setHours(0, 0, 0, 0); return d < n; }) && (
+                  {h.periodLabel}
+                  {h.calendarDays.some((date) => { const d = new Date(date.year, date.month, date.day); const n = new Date(); n.setHours(0, 0, 0, 0); return d < n; }) && (
                     <button onClick={() => {
                       if (h.user?.role === "user") {
                         if (h.editPastDaysEnabled) { h.setUnlockPastDaysModal(true); } else { h.unlockPastDays.setPassword(""); h.setShowUnlockPassword(false); h.setUnlockPastDaysModal(true); }
@@ -171,28 +173,28 @@ export default function ControlHorario({ currentUser }: Props = {}) {
                 <button onClick={() => h.changeMonth("next")} className="p-2 rounded-lg hover:bg-[var(--muted)] border border-[var(--input-border)]"><ChevronRight className="w-5 h-5 text-[var(--foreground)]" /></button>
               </div>
 
-              <div className="flex gap-2 flex-wrap">
-                {(["1-15", "16-30", "monthly"] as const).map((period) => {
-                  const isActive = period === "monthly" ? h.fullMonthView : h.selectedPeriod === period;
-                  const label = period === "monthly" ? (h.fullMonthView ? "Quincenal" : "Mensual") : period === "16-30" ? `16-${h.daysInMonth}` : period;
-                  return (
-                    <button key={period} className={`px-4 py-2 text-xs font-semibold rounded-lg border-2 transition-all ${isActive ? "bg-gradient-to-r from-cyan-500 to-blue-500 text-white border-cyan-500" : "border-[var(--input-border)] text-[var(--foreground)] hover:border-cyan-500"}`}
-                      onClick={() => {
-                        if (period === "monthly") {
-                          if (h.fullMonthView) {
-                            h.setSelectedPeriod(new Date().getDate() > 15 ? "16-30" : "1-15");
-                            h.setFullMonthView(false);
-                          } else { h.setSelectedPeriod("monthly"); h.setFullMonthView(true); }
-                        } else {
-                          h.setSelectedPeriod(period);
-                          h.setViewMode(period === "1-15" ? "first" : "second");
-                          h.setFullMonthView(false);
-                        }
-                      }}
-                    >{label}</button>
-                  );
-                })}
-              </div>
+              <PeriodSelector
+                selectedPeriod={h.selectedPeriod}
+                fullMonthView={h.fullMonthView}
+                daysInMonth={h.daysInMonth}
+                onSelect={(period: SchedulePeriod) => {
+                  if (period === "monthly") {
+                    if (h.fullMonthView) {
+                      h.setSelectedPeriod(new Date().getDate() > 15 ? "16-30" : "1-15");
+                      h.setFullMonthView(false);
+                    } else {
+                      h.setSelectedPeriod("monthly");
+                      h.setFullMonthView(true);
+                    }
+                    return;
+                  }
+                  h.setSelectedPeriod(period);
+                  if (period !== "16-15") {
+                    h.setViewMode(period === "1-15" ? "first" : "second");
+                  }
+                  h.setFullMonthView(false);
+                }}
+              />
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -232,14 +234,14 @@ export default function ControlHorario({ currentUser }: Props = {}) {
               <thead>
                 <tr>
                   <th className="border border-[var(--input-border)] p-2 font-bold text-center text-[var(--foreground)] min-w-[80px] sm:min-w-[100px] sticky left-0 z-20 text-xs bg-[var(--card-bg)]" style={{ minWidth: "80px", left: 0, height: "40px" }}>Nombre</th>
-                  {h.daysToShow.map((day) => {
+                  {h.calendarDays.map((date) => {
                     const today = new Date();
-                    const isToday = today.getFullYear() === h.year && today.getMonth() === h.month && today.getDate() === day;
-                    const dayDate = new Date(h.year, h.month, day);
-                    const tooltip = `${dayDate.toLocaleDateString("es-CR", { weekday: "long" }).charAt(0).toUpperCase() + dayDate.toLocaleDateString("es-CR", { weekday: "long" }).slice(1)} ${day} de ${dayDate.toLocaleDateString("es-CR", { month: "long" })} de ${h.year}`;
+                    const isToday = today.getFullYear() === date.year && today.getMonth() === date.month && today.getDate() === date.day;
+                    const dayDate = new Date(date.year, date.month, date.day);
+                    const tooltip = `${dayDate.toLocaleDateString("es-CR", { weekday: "long" }).charAt(0).toUpperCase() + dayDate.toLocaleDateString("es-CR", { weekday: "long" }).slice(1)} ${date.day} de ${dayDate.toLocaleDateString("es-CR", { month: "long" })} de ${date.year}`;
                     return (
-                      <th key={day} className={`border border-[var(--input-border)] p-2 font-bold text-center transition-all text-xs relative bg-[var(--card-bg)] ${isToday ? "bg-gradient-to-b from-green-500 to-green-600 text-white shadow-md" : "hover:bg-[var(--muted)]"}`} style={{ minWidth: h.fullMonthView ? "40px" : "20px", height: "40px", cursor: "pointer" }}>
-                        <TapTooltip content={<span className="text-xs whitespace-nowrap">{tooltip}</span>}><span>{day}</span></TapTooltip>
+                      <th key={date.key} className={`border border-[var(--input-border)] p-2 font-bold text-center transition-all text-xs relative bg-[var(--card-bg)] ${isToday ? "bg-gradient-to-b from-green-500 to-green-600 text-white shadow-md" : "hover:bg-[var(--muted)]"}`} style={{ minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "44px" : "20px", height: "40px", cursor: "pointer" }}>
+                        <TapTooltip content={<span className="text-xs whitespace-nowrap">{tooltip}</span>}><span>{formatCalendarDayLabel(date, h.selectedPeriod === "16-15")}</span></TapTooltip>
                       </th>
                     );
                   })}
@@ -264,8 +266,9 @@ export default function ControlHorario({ currentUser }: Props = {}) {
                         <span className="block truncate">{name}</span>
                       )}
                     </td>
-                    {h.daysToShow.map((day) => {
-                      const cellDate = new Date(h.year, h.month, day);
+                    {h.calendarDays.map((date) => {
+                      const day = date.day;
+                      const cellDate = new Date(date.year, date.month, date.day);
                       const now = new Date(); now.setHours(0, 0, 0, 0);
                       let disabled = cellDate < now && !h.editPastDaysEnabled;
                       const value = h.pendingCellValues[name]?.[day.toString()] ?? h.scheduleData[name]?.[day.toString()] ?? "";
@@ -274,23 +277,23 @@ export default function ControlHorario({ currentUser }: Props = {}) {
                         const hours = h.delifoodHoursData[name]?.[day.toString()]?.hours;
                         if (["V", "I"].includes(value) && !isUserAdmin(h.user)) {
                           return (
-                            <td key={day} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView ? "32px" : "40px" }}>
-                              <div className="w-full h-full p-1 text-center font-semibold text-xs flex items-center justify-center" style={{ ...getCellStyle(value), minWidth: h.fullMonthView ? "32px" : "40px", height: "40px", cursor: "not-allowed" }}
+                            <td key={date.key} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px" }}>
+                              <div className="w-full h-full p-1 text-center font-semibold text-xs flex items-center justify-center" style={{ ...getCellStyle(value), minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px", height: "40px", cursor: "not-allowed" }}
                                 title={`${getDelifoodHoursTooltip(value, hours, h.configuredShiftHours)} - Solo ADMIN puede modificar`}>{value}</div>
                             </td>
                           );
                         }
                         return (
-                          <td key={day} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView ? "32px" : "40px" }}>
+                          <td key={date.key} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px" }}>
                             <DelifoodShiftCell
                               value={value}
                               hours={hours}
                               configuredShiftHours={h.configuredShiftHours}
                               disabled={disabled}
                               shiftOptions={shiftOptions}
-                              onChange={(nextValue) => h.handleCellChange(name, day, nextValue)}
-                              onOpenHours={() => h.handleDelifoodHoursOpen(name, day)}
-                              fullMonthView={h.fullMonthView}
+                              onChange={(nextValue) => h.handleCellChange(name, date, nextValue)}
+                              onOpenHours={() => h.handleDelifoodHoursOpen(name, date)}
+                              fullMonthView={h.fullMonthView || h.selectedPeriod === "16-15"}
                             />
                           </td>
                         );
@@ -300,18 +303,18 @@ export default function ControlHorario({ currentUser }: Props = {}) {
 
                       if (["V", "I"].includes(value) && !isUserAdmin(h.user)) {
                         return (
-                          <td key={day} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView ? "32px" : "40px" }}>
-                            <div className="w-full h-full p-1 text-center font-semibold text-xs flex items-center justify-center" style={{ ...getCellStyle(value), minWidth: h.fullMonthView ? "32px" : "40px", height: "40px", cursor: "not-allowed" }}
+                          <td key={date.key} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px" }}>
+                            <div className="w-full h-full p-1 text-center font-semibold text-xs flex items-center justify-center" style={{ ...getCellStyle(value), minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px", height: "40px", cursor: "not-allowed" }}
                               title={`${getStateLabel(value)} - Solo ADMIN puede modificar`}>{value}</div>
                           </td>
                         );
                       }
 
                       return (
-                        <td key={day} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView ? "32px" : "40px" }}>
-                          <select value={value} onChange={(e) => h.handleCellChange(name, day, e.target.value)}
+                        <td key={date.key} className="border border-[var(--input-border)] p-0" style={{ minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px" }}>
+                          <select value={value} onChange={(e) => h.handleCellChange(name, date, e.target.value)}
                             className={`w-full h-full p-1 border-none outline-none text-center font-semibold cursor-pointer text-xs appearance-none ${disabled ? "bg-[var(--muted)] text-[var(--muted-foreground)] cursor-not-allowed" : ""}`}
-                            style={{ ...getCellStyle(value), minWidth: h.fullMonthView ? "32px" : "40px", height: "40px" }}
+                            style={{ ...getCellStyle(value), minWidth: h.fullMonthView || h.selectedPeriod === "16-15" ? "32px" : "40px", height: "40px" }}
                             disabled={disabled}
                           >
                             {shiftOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
@@ -556,10 +559,10 @@ export default function ControlHorario({ currentUser }: Props = {}) {
 
       {h.usesConfiguredShiftHours && (
         <DelifoodHoursModal isOpen={h.delifoodModal.isOpen}
-          onClose={() => h.setDelifoodModal({ isOpen: false, employeeName: "", day: 0, shift: "", currentHours: 0 })}
+          onClose={() => h.setDelifoodModal({ isOpen: false, employeeName: "", year: 0, month: 0, day: 0, shift: "", currentHours: 0 })}
           onSave={h.handleDelifoodHoursSave}
           employeeName={h.delifoodModal.employeeName} day={h.delifoodModal.day}
-          month={h.month} year={h.year} empresaValue={h.empresa} currentHours={h.delifoodModal.currentHours}
+          month={h.delifoodModal.month} year={h.delifoodModal.year} empresaValue={h.empresa} currentHours={h.delifoodModal.currentHours}
         />
       )}
     </>

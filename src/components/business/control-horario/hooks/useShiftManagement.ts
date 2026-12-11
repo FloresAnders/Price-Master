@@ -8,6 +8,7 @@ import {
 } from "../delifoodShiftHours";
 import type { ScheduleData, DelifoodHoursData, ConfirmModalState, DelifoodModalState } from "../types";
 import type { ConfiguredShiftHours } from "@/utils/companyShiftHours";
+import type { CalendarDay } from "../calendarPeriod";
 
 interface Props {
   empresa: string;
@@ -16,8 +17,6 @@ interface Props {
   setScheduleData: (cb: (prev: ScheduleData) => ScheduleData) => void;
   delifoodHoursData: DelifoodHoursData;
   setDelifoodHoursData: (cb: (prev: DelifoodHoursData) => DelifoodHoursData) => void;
-  year: number;
-  month: number;
   user: { role?: string } | null;
   showToast: (msg: string, type: "success" | "error" | "warning") => void;
   usesConfiguredShiftHours: boolean;
@@ -28,7 +27,7 @@ export function useShiftManagement(props: Props) {
   const {
     empresa, empresas, scheduleData, setScheduleData,
     delifoodHoursData, setDelifoodHoursData,
-    year, month, user, showToast,
+    user, showToast,
     usesConfiguredShiftHours,
     configuredShiftHours,
   } = props;
@@ -39,34 +38,35 @@ export function useShiftManagement(props: Props) {
   const [modalLoading, setModalLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [delifoodModal, setDelifoodModal] = useState<DelifoodModalState>({
-    isOpen: false, employeeName: "", day: 0, shift: "", currentHours: 0,
+    isOpen: false, employeeName: "", year: 0, month: 0, day: 0, shift: "", currentHours: 0,
   });
   const [pendingCellValues, setPendingCellValues] = useState<ScheduleData>({});
 
   const isAdmin = user?.role === "admin" || user?.role === "superadmin";
 
-  const canEditDate = (day: number) => {
+  const canEditDate = (date: CalendarDay) => {
     if (user?.role !== "user") return true;
-    const cellDate = new Date(year, month, day);
+    const cellDate = new Date(date.year, date.month, date.day);
     cellDate.setHours(0, 0, 0, 0);
     const ref = new Date();
     const quincenaStart = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() <= 15 ? 1 : 16);
     return cellDate >= quincenaStart;
   };
 
-  const updateScheduleCell = async (employeeName: string, day: string, newValue: string) => {
-    const currentValue = scheduleData[employeeName]?.[day] || "";
+  const updateScheduleCell = async (employeeName: string, date: CalendarDay, newValue: string) => {
+    const dayKey = date.day.toString();
+    const currentValue = scheduleData[employeeName]?.[dayKey] || "";
     const setPendingValue = () => {
       setPendingCellValues((prev) => ({
         ...prev,
-        [employeeName]: { ...(prev[employeeName] || {}), [day]: newValue },
+        [employeeName]: { ...(prev[employeeName] || {}), [dayKey]: newValue },
       }));
     };
     const clearPendingValue = () => {
       setPendingCellValues((prev) => {
-        if (!prev[employeeName] || !(day in prev[employeeName])) return prev;
+        if (!prev[employeeName] || !(dayKey in prev[employeeName])) return prev;
         const nextEmployee = { ...prev[employeeName] };
-        delete nextEmployee[day];
+        delete nextEmployee[dayKey];
         const next = { ...prev };
         if (Object.keys(nextEmployee).length > 0) next[employeeName] = nextEmployee;
         else delete next[employeeName];
@@ -81,20 +81,20 @@ export function useShiftManagement(props: Props) {
 
     if (!usesConfiguredShiftHours && newValue && ["N", "D"].includes(newValue)) {
       const existing = Object.keys(scheduleData).find(
-        (emp) => emp !== employeeName && scheduleData[emp]?.[day] === newValue,
+        (emp) => emp !== employeeName && scheduleData[emp]?.[dayKey] === newValue,
       );
       if (existing) {
-        showToast(`"${newValue}" ya asignado a ${existing} el día ${day}.`, "error");
+        showToast(`"${newValue}" ya asignado a ${existing} el día ${date.day}.`, "error");
         return;
       }
     }
 
     if (!usesConfiguredShiftHours && newValue === "L") {
       const count = Object.keys(scheduleData).filter(
-        (emp) => emp !== employeeName && scheduleData[emp]?.[day] === "L",
+        (emp) => emp !== employeeName && scheduleData[emp]?.[dayKey] === "L",
       ).length;
       if (count >= 2) {
-        showToast(`Máximo 2 empleados con "L" el día ${day}.`, "error");
+        showToast(`Máximo 2 empleados con "L" el día ${date.day}.`, "error");
         return;
       }
     }
@@ -108,14 +108,14 @@ export function useShiftManagement(props: Props) {
       let actionType: "assign" | "delete" | "change" = needsChangeConfirm ? "change" : "assign";
 
       if (needsChangeConfirm && (newValue === "" || newValue.trim() === "")) {
-        msg = `¿Eliminar "${stateLabels[currentValue]}" de ${employeeName} el día ${day}?`;
+        msg = `¿Eliminar "${stateLabels[currentValue]}" de ${employeeName} el día ${date.day}?`;
         actionType = "delete";
       } else if (needsChangeConfirm) {
-        msg = `¿Cambiar a ${employeeName} el día ${day} de "${stateLabels[currentValue]}" a "${stateLabels[newValue]}"?`;
+        msg = `¿Cambiar a ${employeeName} el día ${date.day} de "${stateLabels[currentValue]}" a "${stateLabels[newValue]}"?`;
       } else {
-        msg = newValue === "V" ? `¿Vacaciones a ${employeeName} el día ${day}?`
-          : newValue === "I" ? `¿Incapacidad a ${employeeName} el día ${day}?`
-          : `¿Asignar "${newValue}" a ${employeeName} el día ${day}?`;
+        msg = newValue === "V" ? `¿Vacaciones a ${employeeName} el día ${date.day}?`
+          : newValue === "I" ? `¿Incapacidad a ${employeeName} el día ${date.day}?`
+          : `¿Asignar "${newValue}" a ${employeeName} el día ${date.day}?`;
       }
 
       setPendingValue();
@@ -148,9 +148,9 @@ export function useShiftManagement(props: Props) {
         await SchedulesService.updateScheduleShift(
           empresa,
           employeeName,
-          year,
-          month,
-          parseInt(day),
+          date.year,
+          date.month,
+          date.day,
           newValue,
           usesConfiguredShiftHours
             ? {
@@ -160,15 +160,15 @@ export function useShiftManagement(props: Props) {
         );
         setScheduleData((prev) => ({
           ...prev,
-          [employeeName]: { ...(prev[employeeName] || {}), [day]: newValue },
+          [employeeName]: { ...(prev[employeeName] || {}), [dayKey]: newValue },
         }));
         if (usesConfiguredShiftHours) {
           setDelifoodHoursData((prev) => {
             const nextEmployee = { ...(prev[employeeName] || {}) };
             if (configuredHours > 0) {
-              nextEmployee[day] = { hours: configuredHours };
+              nextEmployee[dayKey] = { hours: configuredHours };
             } else {
-              delete nextEmployee[day];
+              delete nextEmployee[dayKey];
             }
             return {
               ...prev,
@@ -192,40 +192,40 @@ export function useShiftManagement(props: Props) {
     setConfirmModal({ open: false, message: "", onConfirm: null, actionType: "assign" });
   };
 
-  const handleCellChange = (employeeName: string, day: number, value: string) => {
-    if (!canEditDate(day)) {
+  const handleCellChange = (employeeName: string, date: CalendarDay, value: string) => {
+    if (!canEditDate(date)) {
       showToast("No puedes editar días de quincenas pasadas.", "warning");
       return;
     }
-    const currentValue = scheduleData[employeeName]?.[day.toString()] || "";
+    const currentValue = scheduleData[employeeName]?.[date.day.toString()] || "";
     if (!isAdmin && ["V", "I"].includes(currentValue)) {
       showToast(`Solo ADMIN puede modificar "${currentValue === "V" ? "Vacaciones" : "Incapacidad"}.`, "error");
       return;
     }
-    updateScheduleCell(employeeName, day.toString(), value);
+    updateScheduleCell(employeeName, date, value);
   };
 
-  const handleDelifoodHoursOpen = (employeeName: string, day: number) => {
-    if (!canEditDate(day)) {
+  const handleDelifoodHoursOpen = (employeeName: string, date: CalendarDay) => {
+    if (!canEditDate(date)) {
       showToast("No puedes editar días de quincenas pasadas.", "warning");
       return;
     }
-    const shift = scheduleData[employeeName]?.[day.toString()] || "";
+    const shift = scheduleData[employeeName]?.[date.day.toString()] || "";
     if (!shift) return;
-    const savedHours = delifoodHoursData[employeeName]?.[day.toString()]?.hours;
+    const savedHours = delifoodHoursData[employeeName]?.[date.day.toString()]?.hours;
     const currentHours = getDelifoodEffectiveHours(
       shift,
       savedHours,
       configuredShiftHours,
     );
-    setDelifoodModal({ isOpen: true, employeeName, day, shift, currentHours });
+    setDelifoodModal({ isOpen: true, employeeName, year: date.year, month: date.month, day: date.day, shift, currentHours });
   };
 
   const handleDelifoodHoursSave = async (hours: number) => {
-    const { employeeName, day } = delifoodModal;
+    const { employeeName, year, month, day } = delifoodModal;
     if (!empresa || !employeeName) return;
 
-    if (!canEditDate(day)) {
+    if (!canEditDate({ year, month, day, key: "" })) {
       showToast("No puedes editar días de quincenas pasadas.", "warning");
       throw new Error("No se puede editar este día.");
     }
