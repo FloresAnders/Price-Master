@@ -86,18 +86,19 @@ OMITIR IMPRESIÓN CON CTRL/SHIFT+ENTER EN CONTICA
 Sitio: https://contica.app/app/modules/punto_de_venta/*
 
 Desactivada por defecto. Enter funciona normalmente. Ctrl+Enter o Shift+Enter
-arma la omisión del próximo tiquete electrónico enviado a Navedi. La intención
-vence después de 15 segundos, se consume una sola vez y Escape la cancela.
+arma la omisión de los documentos físicos de la próxima venta enviados a Navedi.
+La ventana vence después de 15 segundos y Escape la cancela.
 
 La hora inicial es 05:00 PM y puede cambiarse desde el popup. Desde esa hora
 hasta las 11:59 PM aparece un botón inmediatamente antes de Ventas. Al activarlo,
-omite todos los tiquetes electrónicos elegibles. El botón vuelve a inactivo al
+omite todos los documentos de venta elegibles. El botón vuelve a inactivo al
 recargar, salir del punto de venta, desactivar la herramienta o llegar a
 medianoche; la hora configurada sí permanece guardada.
 
 Solo actúa en el punto de venta y sobre solicitudes print enviadas a
-wss://localhost:8181/ que contienen TIQUETE ELECTRÓNICO. No cambia el pago, el
-documento fiscal, la impresora configurada ni otros mensajes de Navedi.
+wss://localhost:8181/ que contienen TIQUETE ELECTRÓNICO, FACTURA ELECTRÓNICA o
+una COMANDA con los códigos exactos R08, T11, K00, L00 y C00. No cambia el
+pago, el documento fiscal, la impresora configurada ni otros mensajes de Navedi.
 
 DIVISIÓN DE EFECTIVO EN CONTICA
 -------------------------------
