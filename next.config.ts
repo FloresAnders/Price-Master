@@ -79,7 +79,7 @@ const nextConfig: NextConfig & { turbopack?: { root?: string } } = {
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://*.googleusercontent.com https://www.gstatic.com",
             "font-src 'self' data:",
-            "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app",
+            "connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/images/cleardot.gif https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app",
             "frame-src 'self' https://*.firebaseapp.com",
             "worker-src 'self' blob:",
           ].join('; '),
