@@ -363,6 +363,7 @@ export function FondoSection({
   const isRegularUser = user?.role === "user";
   const [superAdminTotalsOpen, setSuperAdminTotalsOpen] = useState(false);
   const [cashOpeningModalOpen, setCashOpeningModalOpen] = useState(false);
+  const [cashOpeningLoading, setCashOpeningLoading] = useState(false);
   const [cashOpeningInitialValues, setCashOpeningInitialValues] =
     useState<CashOpeningFormValues | null>(null);
   const [cashOpeningEditingEntry, setCashOpeningEditingEntry] =
@@ -5192,38 +5193,49 @@ export function FondoSection({
   );
 
   const handleOpenCashOpening = useCallback(async () => {
-    setConfirmPhysicalCountOpen(false);
-    let nowISO: string;
+    if (cashOpeningLoading) return;
+    setCashOpeningLoading(true);
     try {
-      nowISO = await getAuthoritativeNowISO();
-    } catch (err) {
-      console.error("[CASH_OPENING] Error validating server time:", err);
-      showToast(
-        "No se pudo validar la hora del servidor. Apertura bloqueada.",
-        "error",
-        6000,
-      );
-      return;
-    }
+      let nowISO: string;
+      try {
+        nowISO = await getAuthoritativeNowISO();
+      } catch (err) {
+        console.error("[CASH_OPENING] Error validating server time:", err);
+        showToast(
+          "No se pudo validar la hora del servidor. Apertura bloqueada.",
+          "error",
+          6000,
+        );
+        return;
+      }
 
-    if (!canBypassClosingWindows && !(await validateCashOpeningShiftWindow(nowISO))) return;
+      if (
+        !canBypassClosingWindows &&
+        !(await validateCashOpeningShiftWindow(nowISO))
+      ) {
+        return;
+      }
 
-    try {
-      const requiredWindow = isRegularUser
-        ? await resolveRequiredCashOpeningWindow(nowISO)
-        : null;
-      await openCashOpeningModalForNow(nowISO, requiredWindow);
-    } catch (err) {
-      console.error("[CASH_OPENING] Error resolving opening window:", err);
-      showToast(
-        "No se pudo validar la configuracion horaria. Apertura bloqueada.",
-        "error",
-        6000,
-      );
-      return;
+      try {
+        const requiredWindow = isRegularUser
+          ? await resolveRequiredCashOpeningWindow(nowISO)
+          : null;
+        await openCashOpeningModalForNow(nowISO, requiredWindow);
+        setConfirmPhysicalCountOpen(false);
+      } catch (err) {
+        console.error("[CASH_OPENING] Error resolving opening window:", err);
+        showToast(
+          "No se pudo validar la configuracion horaria. Apertura bloqueada.",
+          "error",
+          6000,
+        );
+      }
+    } finally {
+      setCashOpeningLoading(false);
     }
   }, [
     canBypassClosingWindows,
+    cashOpeningLoading,
     isRegularUser,
     openCashOpeningModalForNow,
     resolveRequiredCashOpeningWindow,
@@ -8638,6 +8650,7 @@ export function FondoSection({
 
       <FondoConfirmModals
         confirmPhysicalCountOpen={confirmPhysicalCountOpen}
+        cashOpeningLoading={cashOpeningLoading}
         handleCancelPhysicalCount={handleCancelPhysicalCount}
         handleOpenCashOpening={handleOpenCashOpening}
         pendingCierreModalOpen={pendingCierreModalOpen}

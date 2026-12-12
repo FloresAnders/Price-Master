@@ -13,6 +13,7 @@ type ConfirmDeleteEntry = {
 
 type FondoConfirmModalsProps = {
   confirmPhysicalCountOpen: boolean;
+  cashOpeningLoading: boolean;
   handleCancelPhysicalCount: () => void;
   handleOpenCashOpening: () => void;
   pendingCierreModalOpen: boolean;
@@ -24,6 +25,7 @@ type FondoConfirmModalsProps = {
 
 export function FondoConfirmModals({
   confirmPhysicalCountOpen,
+  cashOpeningLoading,
   handleCancelPhysicalCount,
   handleOpenCashOpening,
   pendingCierreModalOpen,
@@ -37,7 +39,8 @@ export function FondoConfirmModals({
       {confirmPhysicalCountOpen ? (
         <ModalDialog
           open
-          lightDismiss
+          dismissible={!cashOpeningLoading}
+          lightDismiss={!cashOpeningLoading}
           onRequestClose={handleCancelPhysicalCount}
           aria-labelledby="confirm-physical-title"
           className="m-auto flex min-h-[calc(100vh-2rem)] w-[calc(100%_-_1.5rem)] max-w-xl items-center justify-center rounded-2xl border border-[var(--input-border)] bg-[var(--card-bg)] p-5 text-[var(--foreground)] shadow-2xl shadow-black/40 sm:min-h-0 sm:p-6"
@@ -45,8 +48,9 @@ export function FondoConfirmModals({
             <button
               type="button"
               onClick={handleCancelPhysicalCount}
+              disabled={cashOpeningLoading}
               aria-label="Cerrar modal"
-              className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--input-border)] bg-[var(--card-bg)] text-[var(--muted-foreground)] transition-colors hover:border-red-500/50 hover:text-red-600"
+              className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--input-border)] bg-[var(--card-bg)] text-[var(--muted-foreground)] transition-colors hover:border-red-500/50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
               title="Cerrar modal"
             >
               <X className="h-4 w-4" />
@@ -74,11 +78,34 @@ export function FondoConfirmModals({
                   type="button"
                   autoFocus
                   onClick={handleOpenCashOpening}
-                  className="inline-flex h-11 w-full max-w-[120%] min-w-[160px] items-center justify-center rounded-xl border border-orange-500/30 bg-gradient-to-r from-orange-600 to-yellow-600 px-8 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:shadow-xl hover:brightness-110 active:scale-[0.98]"
+                  disabled={cashOpeningLoading}
+                  aria-busy={cashOpeningLoading}
+                  aria-label={cashOpeningLoading ? "Validando apertura..." : undefined}
+                  className="inline-flex h-11 w-full max-w-[120%] min-w-[160px] items-center justify-center gap-3 rounded-xl border border-orange-500/30 bg-gradient-to-r from-orange-600 to-yellow-600 px-8 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:shadow-xl hover:brightness-110 active:scale-[0.98] disabled:cursor-wait disabled:opacity-80"
                   title="Proceder con apertura de fondo"
                 >
-                  <CheckCircle2 className="mr-3 h-4 w-4 flex-shrink-0" />
-                  Apertura de fondo
+                  {cashOpeningLoading ? (
+                    <>
+                      <span
+                        className="relative h-5 w-5 flex-shrink-0 motion-safe:animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      >
+                        <span className="absolute left-1/2 top-0 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-current" />
+                        <span className="absolute bottom-0 left-0 h-1.5 w-1.5 rounded-full bg-current" />
+                        <span className="absolute bottom-0 right-0 h-1.5 w-1.5 rounded-full bg-current" />
+                      </span>
+                      <progress
+                        className="sr-only"
+                        aria-label="Validando apertura"
+                      />
+                      <span>Validando apertura...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                      Apertura de fondo
+                    </>
+                  )}
                 </button>
               </div>
             </div>
