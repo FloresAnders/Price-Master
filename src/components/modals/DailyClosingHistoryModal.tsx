@@ -11,6 +11,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import DailyClosingHistorySection from "../daily-closings/DailyClosingHistorySection";
+import type { DeletionRequesterOption } from "@/app/fondogeneral/utils/fondo/deletionRequesters";
 
 type Currency = "CRC" | "USD";
 
@@ -34,7 +35,12 @@ export type DailyClosingHistoryModalProps = {
 
   canDeleteLatestClosing?: boolean;
   latestClosingLabel?: string;
-  onDeleteLatestClosing?: (reason: string) => Promise<void>;
+  deletionRequesterOptions?: DeletionRequesterOption[];
+  deletionRequestersLoading?: boolean;
+  onDeleteLatestClosing?: (
+    reason: string,
+    requester: DeletionRequesterOption,
+  ) => Promise<void>;
 };
 
 export default function DailyClosingHistoryModal({
@@ -57,12 +63,23 @@ export default function DailyClosingHistoryModal({
 
   canDeleteLatestClosing,
   latestClosingLabel,
+  deletionRequesterOptions = [],
+  deletionRequestersLoading = false,
   onDeleteLatestClosing,
 }: DailyClosingHistoryModalProps) {
   const [deletePanelOpen, setDeletePanelOpen] = React.useState(false);
   const [deleteReason, setDeleteReason] = React.useState("");
+  const [deleteRequesterId, setDeleteRequesterId] = React.useState("");
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [deletePending, setDeletePending] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) return;
+    setDeletePanelOpen(false);
+    setDeleteReason("");
+    setDeleteRequesterId("");
+    setDeleteError(null);
+  }, [open]);
 
   if (!open) return null;
 
@@ -71,6 +88,9 @@ export default function DailyClosingHistoryModal({
     typeof onDeleteLatestClosing === "function" &&
     typeof latestClosingLabel === "string" &&
     latestClosingLabel.trim().length > 0;
+  const selectedRequester = deletionRequesterOptions.find(
+    (option) => option.id === deleteRequesterId,
+  );
 
   return (
     <div
@@ -138,7 +158,13 @@ export default function DailyClosingHistoryModal({
                   className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-red-500/30 px-3.5 py-2 text-xs font-semibold text-red-200 transition-colors hover:border-red-400/50 hover:bg-red-500/10"
                   onClick={() => {
                     setDeleteError(null);
-                    setDeletePanelOpen((p) => !p);
+                    setDeletePanelOpen((current) => {
+                      if (current) {
+                        setDeleteReason("");
+                        setDeleteRequesterId("");
+                      }
+                      return !current;
+                    });
                   }}
                   disabled={deletePending}
                 >
@@ -160,11 +186,49 @@ export default function DailyClosingHistoryModal({
                 <div className="border-t border-red-500/10 px-4 pb-4 pt-3 sm:px-5">
                   <div className="space-y-3">
                     <div>
-                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                      <label
+                        htmlFor="daily-closing-delete-requester"
+                        className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]"
+                      >
+                        Quién solicitó el borrado
+                        <span className="ml-auto text-red-400">*requerido</span>
+                      </label>
+                      <select
+                        id="daily-closing-delete-requester"
+                        aria-label="Quién solicitó el borrado"
+                        autoFocus
+                        value={deleteRequesterId}
+                        onChange={(event) =>
+                          setDeleteRequesterId(event.target.value)
+                        }
+                        disabled={deletePending || deletionRequestersLoading}
+                        className="w-full rounded-lg border border-[var(--input-border)] bg-[var(--card-bg)] px-3 py-2.5 text-sm text-[var(--foreground)] outline-none transition-colors hover:border-[var(--accent)]/60 focus:border-red-400/45 focus:ring-2 focus:ring-red-500/20"
+                      >
+                        <option value="">
+                          {deletionRequestersLoading
+                            ? "Cargando encargados..."
+                            : "Seleccione un encargado"}
+                        </option>
+                        {deletionRequesterOptions.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="daily-closing-delete-reason"
+                        className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]"
+                      >
                         <AlertTriangle className="h-3 w-3" strokeWidth={1.5} />
-                        Motivo <span className="ml-auto text-red-400">*requerido</span>
+                        Motivo del borrado
+                        <span className="ml-auto text-red-400">*requerido</span>
                       </label>
                       <textarea
+                        id="daily-closing-delete-reason"
+                        aria-label="Motivo del borrado"
                         className="w-full min-h-[88px] rounded-lg border border-[var(--input-border)] bg-[var(--card-bg)] px-3 py-2.5 text-sm text-[var(--foreground)] outline-none transition-colors placeholder:text-[var(--muted-foreground)] hover:border-[var(--accent)]/60 focus:border-red-400/45 focus:ring-2 focus:ring-red-500/20"
                         value={deleteReason}
                         onChange={(e) => setDeleteReason(e.target.value)}
@@ -172,6 +236,13 @@ export default function DailyClosingHistoryModal({
                         disabled={deletePending}
                       />
                     </div>
+
+                    {!deletionRequestersLoading &&
+                    deletionRequesterOptions.length === 0 ? (
+                      <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 px-3 py-2.5 text-xs text-amber-300" role="alert">
+                        No hay usuarios disponibles para seleccionar.
+                      </div>
+                    ) : null}
 
                     {deleteError && (
                       <div className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/8 px-3 py-2.5 text-xs text-red-300">
@@ -191,6 +262,8 @@ export default function DailyClosingHistoryModal({
                         className="inline-flex items-center gap-2 rounded-lg border border-[var(--input-border)] bg-[var(--card-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--muted)]/20"
                         onClick={() => {
                           setDeleteError(null);
+                          setDeleteReason("");
+                          setDeleteRequesterId("");
                           setDeletePanelOpen(false);
                         }}
                         disabled={deletePending}
@@ -206,11 +279,21 @@ export default function DailyClosingHistoryModal({
                             setDeleteError("Debe indicar un motivo.");
                             return;
                           }
+                          if (!selectedRequester) {
+                            setDeleteError(
+                              "Debe seleccionar quién solicitó el borrado.",
+                            );
+                            return;
+                          }
                           setDeletePending(true);
                           setDeleteError(null);
                           try {
-                            await onDeleteLatestClosing(reason);
+                            await onDeleteLatestClosing(
+                              reason,
+                              selectedRequester,
+                            );
                             setDeleteReason("");
+                            setDeleteRequesterId("");
                             setDeletePanelOpen(false);
                           } catch (err) {
                             const message =
@@ -224,7 +307,12 @@ export default function DailyClosingHistoryModal({
                             setDeletePending(false);
                           }
                         }}
-                        disabled={deletePending || deleteReason.trim().length === 0}
+                        disabled={
+                          deletePending ||
+                          deletionRequestersLoading ||
+                          !selectedRequester ||
+                          deleteReason.trim().length === 0
+                        }
                       >
                         {deletePending ? (
                           <>

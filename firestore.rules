@@ -14,6 +14,16 @@ service cloud.firestore {
     // Ambos documentos se mantienen en un mismo batch y usan Timestamp para
     // todas las fechas. La proyeccion no contiene UIDs de auditoria.
     // ========================================================================
+    // MODELO DE AUDITORIA DE BORRADOS CRITICOS DE FONDO
+    // ========================================================================
+    // MovimientosFondos/{docId}/deletions/{movementId}: respaldo inmutable.
+    // Campos requeridos: kind, version, company, accountId,
+    // originalMovementId, deletionKind, reason,
+    // requestedBy{id,name,source,employeeIndex?},
+    // deletedAt, deletedAtServer y originalMovement. Su create ocurre en la
+    // misma transaccion que elimina el movimiento original; update/delete se
+    // rechazan. Solo administradores del alcance pueden leerlo o crearlo.
+    // ========================================================================
     // ========================================================================
     // VENTANA DE COMPATIBILIDAD — migracion al puente de Firebase Auth
     // ========================================================================
@@ -243,6 +253,219 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/MovimientosFondos/$(docId))
             .data.get('company', '')
         );
+    }
+
+    function hasValidDeletionRequesterShape(requestedBy) {
+      return requestedBy is map &&
+        requestedBy.keys().hasOnly(['id', 'name', 'source', 'employeeIndex']) &&
+        requestedBy.keys().hasAll(['id', 'name', 'source']) &&
+        requestedBy.id is string &&
+        requestedBy.id.size() > 0 &&
+        requestedBy.id.size() <= 500 &&
+        requestedBy.name is string &&
+        requestedBy.name.size() > 0 &&
+        requestedBy.name.size() <= 500 &&
+        requestedBy.source in ['user', 'control-horario'] &&
+        (
+          requestedBy.source != 'control-horario' ||
+          ('employeeIndex' in requestedBy &&
+            requestedBy.employeeIndex is int &&
+            requestedBy.employeeIndex >= 0)
+        );
+    }
+
+    function isExistingUserDeletionRequester(requestedBy, company) {
+      let requesterPath = /databases/$(database)/documents/users/$(requestedBy.id);
+      let companyPath = /databases/$(database)/documents/empresas/$(company);
+      let requesterData = get(requesterPath).data;
+      let companyOwnerId = get(companyPath).data.get('ownerId', '');
+      return exists(requesterPath) &&
+        exists(companyPath) &&
+        requesterData.get('isActive', true) == true &&
+        (
+          requestedBy.id == companyOwnerId ||
+          (
+            requesterData.get('role', '') == 'admin' &&
+            (
+              requesterData.get('ownerId', '') == companyOwnerId ||
+              requesterData.get('ownercompanie', '') == company
+            )
+          )
+        ) &&
+        (
+          requestedBy.name == requesterData.get('fullName', '') ||
+          requestedBy.name == requesterData.get('name', '') ||
+          requestedBy.name == requesterData.get('email', '') ||
+          requestedBy.name == requestedBy.id
+        );
+    }
+
+    function isVisibleControlHorarioEmployee(employee, name) {
+      return employee is map &&
+        name == employee.get(
+          'Empleado',
+          employee.get(
+            'Empleado ',
+            employee.get('name', employee.get('Name', ''))
+          )
+        ) &&
+        (
+          employee.get(
+            'amboshorarios',
+            employee.get(
+              'ambosHorarios',
+              employee.get('ambos_horarios', false)
+            )
+          ) == true ||
+          employee.get(
+            'calculoprecios',
+            employee.get(
+              'calculoPrecios',
+              employee.get('calculo_precios', false)
+            )
+          ) != true
+        );
+    }
+
+    function isControlHorarioDeletionRequester(requestedBy, company) {
+      let companyPath = /databases/$(database)/documents/empresas/$(company);
+      let employees = get(companyPath).data.get('empleados', []);
+      return requestedBy.id == 'employee:' + requestedBy.name &&
+        exists(companyPath) &&
+        employees is list &&
+        employees.size() <= 2000 &&
+        requestedBy.employeeIndex < employees.size() &&
+        isVisibleControlHorarioEmployee(
+          employees[requestedBy.employeeIndex],
+          requestedBy.name
+        );
+    }
+
+    function isValidDeletionRequester(requestedBy, company) {
+      return hasValidDeletionRequesterShape(requestedBy) &&
+        (
+          (
+            requestedBy.source == 'user' &&
+            !('employeeIndex' in requestedBy) &&
+            isExistingUserDeletionRequester(requestedBy, company)
+          ) ||
+          (
+            requestedBy.source == 'control-horario' &&
+            isControlHorarioDeletionRequester(requestedBy, company)
+          )
+        );
+    }
+
+    function isValidMovementDeletionAudit(data, docId) {
+      let movementPath = /databases/$(database)/documents/MovimientosFondos/$(docId)/movements/$(data.originalMovementId);
+      return data.keys().hasOnly([
+          'kind',
+          'version',
+          'company',
+          'accountId',
+          'originalMovementId',
+          'deletionKind',
+          'reason',
+          'requestedBy',
+          'deletedAt',
+          'deletedAtServer',
+          'originalMovement'
+        ]) &&
+        data.keys().hasAll([
+          'kind',
+          'version',
+          'company',
+          'accountId',
+          'originalMovementId',
+          'deletionKind',
+          'reason',
+          'requestedBy',
+          'deletedAt',
+          'deletedAtServer',
+          'originalMovement'
+        ]) &&
+        data.kind == 'FondoCriticalMovementDeletionAudit' &&
+        data.version == 1 &&
+        data.company is string &&
+        data.company == getAfter(
+          /databases/$(database)/documents/MovimientosFondos/$(docId)
+        ).data.get('company', '') &&
+        data.accountId == 'FondoGeneral' &&
+        data.originalMovementId is string &&
+        data.originalMovementId.size() > 0 &&
+        data.originalMovementId.size() <= 500 &&
+        data.deletionKind in ['cash-opening', 'sales-fund-closing'] &&
+        data.reason is string &&
+        data.reason.size() > 0 &&
+        data.reason.size() <= 2000 &&
+        isValidDeletionRequester(data.requestedBy, data.company) &&
+        data.deletedAt is string &&
+        data.deletedAt.size() > 0 &&
+        data.deletedAt.size() <= 100 &&
+        data.deletedAtServer is timestamp &&
+        data.deletedAtServer == request.time &&
+        data.originalMovement is map &&
+        exists(movementPath) &&
+        data.originalMovement == get(movementPath).data &&
+        (
+          (
+            data.deletionKind == 'cash-opening' &&
+            isCashOpeningMovement(get(movementPath).data)
+          ) ||
+          (
+            data.deletionKind == 'sales-fund-closing' &&
+            isSalesFondoClosingMovement(docId, get(movementPath).data)
+          )
+        ) &&
+        !existsAfter(movementPath);
+    }
+
+    function isCashOpeningMovement(movement) {
+      return movement.get('criticalDeletionKind', '') == 'cash-opening' ||
+        movement.get('providerCode', '') == 'APERTURA DE FONDO';
+    }
+
+    function isSalesFondoClosingBase(docId, movement) {
+      let ledgerPath = /databases/$(database)/documents/MovimientosFondos/$(docId);
+      let company = get(ledgerPath).data.get('company', '');
+      let providerPath = /databases/$(database)/documents/proveedores/$(company)/items/$(movement.get('providerCode', ''));
+      return movement.get('providerCode', '') == 'CIERRE FONDO VENTAS' ||
+        movement.get('turno', '') in ['D', 'N'] ||
+        movement.get('sinTurno', false) == true ||
+        (
+          exists(providerPath) &&
+          get(providerPath).data.get('name', '') == 'CIERRE FONDO VENTAS'
+        );
+    }
+
+    function isSalesFondoClosingMovement(docId, movement) {
+      return movement.get('criticalDeletionKind', '') == 'sales-fund-closing' ||
+        isSalesFondoClosingBase(docId, movement);
+    }
+
+    function isCriticalFondoMovement(docId, movement) {
+      return isCashOpeningMovement(movement) ||
+        isSalesFondoClosingMovement(docId, movement);
+    }
+
+    function hasValidCriticalDeletionMarker(docId, movement) {
+      let marker = movement.get('criticalDeletionKind', '');
+      return marker == '' ||
+        (marker == 'cash-opening' &&
+          movement.get('providerCode', '') == 'APERTURA DE FONDO') ||
+        (marker == 'sales-fund-closing' &&
+          isSalesFondoClosingBase(docId, movement));
+    }
+
+    function keepsCriticalMovementKind(docId, before, after) {
+      return (!isCashOpeningMovement(before) || isCashOpeningMovement(after)) &&
+        (!isSalesFondoClosingMovement(docId, before) ||
+          isSalesFondoClosingMovement(docId, after));
+    }
+
+    function hasFreshMovementDeletionAuditAfter(docId, movementId) {
+      let auditPath = /databases/$(database)/documents/MovimientosFondos/$(docId)/deletions/$(movementId);
+      return !exists(auditPath) && existsAfter(auditPath);
     }
 
     function hasValidAnnouncementWindow(data) {
@@ -840,9 +1063,14 @@ service cloud.firestore {
         allow update: if canAccessCompany(empresaId) &&
           isValidProviderItem(empresaId, resource.data) &&
           isValidProviderItem(empresaId, request.resource.data) &&
-          request.resource.data.company == resource.data.company;
+          request.resource.data.company == resource.data.company &&
+          (
+            resource.data.name != 'CIERRE FONDO VENTAS' ||
+            request.resource.data.name == 'CIERRE FONDO VENTAS'
+          );
         allow delete: if canAccessCompany(empresaId) &&
-          isValidProviderItem(empresaId, resource.data);
+          isValidProviderItem(empresaId, resource.data) &&
+          resource.data.name != 'CIERRE FONDO VENTAS';
       }
 
       match /names/{nameKey} {
@@ -868,8 +1096,30 @@ service cloud.firestore {
         canAccessCompany(resource.data.company);
 
       match /movements/{movementId} {
-        allow read, delete: if canAccessLedger(docId);
-        allow create, update: if canAccessLedgerAfter(docId);
+        allow read: if canAccessLedger(docId);
+        allow delete: if canAccessLedger(docId) &&
+          (
+            !isCriticalFondoMovement(docId, resource.data) ||
+            hasFreshMovementDeletionAuditAfter(docId, movementId)
+          );
+        allow create: if canAccessLedgerAfter(docId) &&
+          hasValidCriticalDeletionMarker(docId, request.resource.data);
+        allow update: if canAccessLedgerAfter(docId) &&
+          hasValidCriticalDeletionMarker(docId, request.resource.data) &&
+          keepsCriticalMovementKind(
+            docId,
+            resource.data,
+            request.resource.data
+          );
+      }
+
+      match /deletions/{deletionId} {
+        allow read: if isAdmin() && canAccessLedger(docId);
+        allow create: if isAdmin() &&
+          deletionId == request.resource.data.get('originalMovementId', '') &&
+          canAccessLedgerAfter(docId) &&
+          isValidMovementDeletionAudit(request.resource.data, docId);
+        allow update, delete: if false;
       }
 
       match /cajanegra/{movementId} {

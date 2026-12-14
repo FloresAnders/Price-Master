@@ -22,6 +22,12 @@ import {
 } from "../utils/helpers";
 import { getAuthoritativeNowISO } from "@/utils/serverTime";
 import { resolveFcrRollbackAmounts } from "./invoicePayment/fcrRollbackAmounts";
+import {
+  queueFondoDeletionEmail,
+  resolveFondoDeletionKind,
+} from "./fondo/deletionNotification";
+import type { DeletionRequesterOption } from "./fondo/deletionRequesters";
+import type { CriticalMovementDeletionAuditInput } from "./fondo/persistence";
 
 type LedgerSnapshot = {
   initialCRC: number;
@@ -48,12 +54,14 @@ type PersistMovementToFirestore = (
     upsert?: FondoEntry;
     deleteId?: string;
     before?: FondoEntry | null;
+    deletionAudit?: CriticalMovementDeletionAuditInput;
   },
   extraWrites?: LedgerExtraWrites<FondoEntry>,
 ) => Promise<{
   ok: boolean;
   confirmed: boolean;
   ledgerSnapshot?: LedgerSnapshot;
+  deletedAtISO?: string;
 }>;
 
 export interface MovementDeletionDeps {
@@ -73,6 +81,7 @@ export interface MovementDeletionDeps {
   setFondoEntries?: (value: FondoEntry[]) => void;
   setLedgerSnapshot?: (value: LedgerSnapshot) => void;
   persistMovementToFirestore?: PersistMovementToFirestore;
+  ownerAdminEmail?: string | null;
   user?: { email?: string | null; id?: string | null } | null;
   storageSnapshotRef: MovementSnapshotRef;
   lastDailyClosingSavedAtRef?: { current: number };
@@ -170,9 +179,34 @@ export async function handleDeleteMovement(
 
 export async function confirmDeleteMovement(
   deps: MovementDeletionDeps,
+  reason?: string,
+  requester?: DeletionRequesterOption | null,
 ): Promise<void> {
   const entry = deps.confirmDeleteEntry?.entry;
   if (!entry) return;
+
+  const deletionKind =
+    resolveFondoDeletionKind(entry, deps.providers) ??
+    (isCierreFondoVentasMovement(entry, deps)
+      ? "sales-fund-closing"
+      : null);
+  const normalizedReason = String(reason || "").trim();
+  if (
+    deletionKind &&
+    (!normalizedReason ||
+      !requester?.id ||
+      !requester.name ||
+      !requester.source ||
+      (requester.source === "control-horario" &&
+        !Number.isInteger(requester.employeeIndex)))
+  ) {
+    deps.showToast(
+      "Debe indicar el motivo y seleccionar quién solicitó el borrado.",
+      "warning",
+      5000,
+    );
+    return;
+  }
 
   if (deps.isSaving) return;
   deps.setIsSaving?.(true);
@@ -296,6 +330,21 @@ export async function confirmDeleteMovement(
       {
         deleteId: entry.id,
         before: entry,
+        deletionAudit:
+          deletionKind && requester
+            ? {
+                deletionKind,
+                reason: normalizedReason,
+                requestedBy: {
+                  id: requester.id,
+                  name: requester.name,
+                  source: requester.source,
+                  ...(requester.employeeIndex === undefined
+                    ? {}
+                    : { employeeIndex: requester.employeeIndex }),
+                },
+              }
+            : undefined,
       },
       facturaRollbackWrites,
     );
@@ -351,6 +400,28 @@ export async function confirmDeleteMovement(
     }
 
     deps.setConfirmDeleteEntry({ open: false, entry: null });
+
+    if (deletionKind && requester) {
+      const delivery = await queueFondoDeletionEmail({
+        to: deps.ownerAdminEmail,
+        company: normalizedCompany,
+        deletionKind,
+        originalDateISO: entry.createdAt,
+        deletedAtISO: saved.deletedAtISO ?? "",
+        originalManager: entry.manager,
+        requesterName: requester.name,
+        reason: normalizedReason,
+      });
+      if (delivery.status !== "sent") {
+        deps.showToast(
+          delivery.status === "skipped"
+            ? "Movimiento eliminado, pero la empresa no tiene correo de administrador disponible."
+            : "Movimiento eliminado, pero no se pudo enviar el correo al administrador.",
+          "warning",
+          6000,
+        );
+      }
+    }
 
     if (saved.confirmed) {
       deps.showToast("Movimiento eliminado exitosamente", "success");

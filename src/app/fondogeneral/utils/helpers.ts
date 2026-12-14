@@ -1006,6 +1006,11 @@ export const sanitizeFondoEntries = (
       turno: entry.turno === "D" || entry.turno === "N" ? entry.turno : undefined,
       sinTurno: entry.sinTurno ? true : undefined,
       pendingNightDailyClosing,
+      criticalDeletionKind:
+        entry.criticalDeletionKind === "cash-opening" ||
+        entry.criticalDeletionKind === "sales-fund-closing"
+          ? entry.criticalDeletionKind
+          : undefined,
       isAudit: !!entry.isAudit,
       originalEntryId:
         typeof entry.originalEntryId === "string"

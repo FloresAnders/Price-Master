@@ -1732,6 +1732,9 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
         ...(pendingNightDailyClosing
           ? { pendingNightDailyClosing }
           : {}),
+        ...(isCierreVentas
+          ? { criticalDeletionKind: "sales-fund-closing" as const }
+          : {}),
         amountEgreso: isEgreso ? egresoValue : 0,
         amountIngreso: isIngreso ? mainEffectiveRoundedAmount : 0,
         ...(mainRoundingAdjustment !== 0

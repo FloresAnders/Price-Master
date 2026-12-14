@@ -116,7 +116,10 @@ import {
 } from "../../utils/fondo/openingRequirement";
 import { useActorOwnership } from "../../../../hooks/useActorOwnership";
 import type { FondoEntry, FondoMovementType } from "../../types";
-import { persistMovementToFirestore as persistMovementToFirestoreFn } from "../../utils/fondo/persistence";
+import {
+  persistMovementToFirestore as persistMovementToFirestoreFn,
+  type PersistMovementChange,
+} from "../../utils/fondo/persistence";
 import {
   enqueueDailyClosingFailureAlert,
   handleConfirmDailyClosing as handleConfirmDailyClosingFn,
@@ -229,6 +232,11 @@ import {
   confirmDeleteMovement as confirmDeleteMovementFn,
   cancelDeleteMovement as cancelDeleteMovementFn,
 } from "../../utils/movementDeletion";
+import { resolveFondoDeletionKind } from "../../utils/fondo/deletionNotification";
+import {
+  buildDeletionRequesterOptions,
+  type DeletionRequesterOption,
+} from "../../utils/fondo/deletionRequesters";
 
 export const calculateFondoTotalsByCurrency = (
   entries: ReadonlyArray<
@@ -1277,10 +1285,36 @@ export function FondoSection({
     persistMovementDraft,
   ]);
 
-  const { superAdminUsers, superAdminUsersLoading } = useSuperAdminUsers(
-    Boolean(isSuperAdminUser),
-    movementModalOpen || Boolean(editingEntryId),
+  const movementDeletionKind = useMemo(
+    () =>
+      confirmDeleteEntry.entry
+        ? resolveFondoDeletionKind(confirmDeleteEntry.entry, providers)
+        : null,
+    [confirmDeleteEntry.entry, providers],
   );
+  const shouldLoadDeletionRequesterUsers =
+    (confirmDeleteEntry.open && Boolean(movementDeletionKind)) ||
+    (dailyClosingHistoryOpen && Boolean(isSuperAdminUser));
+  const { superAdminUsers, superAdminUsersLoading } = useSuperAdminUsers(
+    Boolean(isSuperAdminUser || shouldLoadDeletionRequesterUsers),
+    (Boolean(isSuperAdminUser) &&
+      (movementModalOpen || Boolean(editingEntryId))) ||
+      shouldLoadDeletionRequesterUsers,
+  );
+  const deletionRequesterOptions = useMemo(
+    () =>
+      buildDeletionRequesterOptions(
+        superAdminUsers,
+        empresaForShiftResolution?.empleados ?? [],
+        {
+          company,
+          ownerId: activeOwnerId,
+        },
+      ),
+    [activeOwnerId, company, empresaForShiftResolution?.empleados, superAdminUsers],
+  );
+  const deletionRequestersLoading =
+    superAdminUsersLoading || employeesLoading;
 
   const [entriesHydrated, setEntriesHydrated] = useState(false);
   const [closingTimeRequest, setClosingTimeRequest] =
@@ -2405,11 +2439,7 @@ export function FondoSection({
     (
       updatedEntries: FondoEntry[],
       operationType: "create" | "edit" | "delete",
-      change?: {
-        upsert?: FondoEntry;
-        deleteId?: string;
-        before?: FondoEntry | null;
-      },
+      change?: PersistMovementChange,
       extraWrites?: LedgerExtraWrites<FondoEntry>,
     ) =>
       persistMovementToFirestoreFn(
@@ -2523,12 +2553,13 @@ export function FondoSection({
       roundMoney2(closingPaymentExactBalance);
 
   const handleDeleteLatestDailyClosing = useCallback(
-    (reason: string) =>
-      deleteLatestDailyClosingFn(reason, {
+    (reason: string, requester: DeletionRequesterOption) =>
+      deleteLatestDailyClosingFn(reason, requester, {
         isSuperAdminUser,
         company,
         accountKey,
         user,
+        ownerAdminEmail,
         fondoEntries,
         setFondoEntries,
         setLedgerSnapshot,
@@ -2548,6 +2579,7 @@ export function FondoSection({
       company,
       accountKey,
       user,
+      ownerAdminEmail,
       fondoEntries,
       setFondoEntries,
        setLedgerSnapshot,
@@ -3427,7 +3459,7 @@ export function FondoSection({
   );
 
   const confirmDeleteMovement = useCallback(
-    () => {
+    (reason?: string, requester?: DeletionRequesterOption | null) => {
       void confirmDeleteMovementFn({
         accountKey,
         company,
@@ -3445,12 +3477,13 @@ export function FondoSection({
         setFondoEntries,
         setLedgerSnapshot,
         persistMovementToFirestore,
+        ownerAdminEmail,
         user,
         storageSnapshotRef,
         lastDailyClosingSavedAtRef,
         lastMovementCreatedAtRef,
         lastMovementDedupeRef,
-      });
+      }, reason, requester);
     },
     [
       accountKey,
@@ -3469,6 +3502,7 @@ export function FondoSection({
       setFondoEntries,
        setLedgerSnapshot,
       persistMovementToFirestore,
+      ownerAdminEmail,
       user,
       storageSnapshotRef,
       lastDailyClosingSavedAtRef,
@@ -8656,6 +8690,10 @@ export function FondoSection({
         pendingCierreModalOpen={pendingCierreModalOpen}
         closePendingCierreModal={closePendingCierreModal}
         confirmDeleteEntry={confirmDeleteEntry}
+        deletionKind={movementDeletionKind}
+        deletionRequesterOptions={deletionRequesterOptions}
+        deletionRequestersLoading={deletionRequestersLoading}
+        deleteMovementLoading={isSaving}
         confirmDeleteMovement={confirmDeleteMovement}
         cancelDeleteMovement={cancelDeleteMovement}
       />
@@ -8789,6 +8827,8 @@ export function FondoSection({
           dailyClosings.length > 0
         }
         latestClosingLabel={latestDailyClosingLabel}
+        deletionRequesterOptions={deletionRequesterOptions}
+        deletionRequestersLoading={deletionRequestersLoading}
         onDeleteLatestClosing={handleDeleteLatestDailyClosing}
       />
     </div>

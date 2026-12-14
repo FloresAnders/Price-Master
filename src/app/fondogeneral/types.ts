@@ -66,4 +66,5 @@ export type FondoEntry = {
   turno?: "D" | "N";
   sinTurno?: true;
   pendingNightDailyClosing?: PendingNightDailyClosing;
+  criticalDeletionKind?: "cash-opening" | "sales-fund-closing";
 };

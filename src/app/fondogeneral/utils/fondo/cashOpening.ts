@@ -239,6 +239,7 @@ export async function handleConfirmCashOpening(
       breakdown: opening.breakdownCRC ?? {},
       updateAt: existingEntry ? createdAtISO : undefined,
       requiresOpening: false,
+      criticalDeletionKind: "cash-opening",
     };
 
     const updatedEntries = existingEntry

@@ -19,6 +19,8 @@ import {
 } from "../helpers";
 import { forceClearClosingGuards } from "../closing/closingGuards";
 import { sendMovementNotification } from "./notifications";
+import { queueFondoDeletionEmail } from "./deletionNotification";
+import type { DeletionRequesterOption } from "./deletionRequesters";
 import {
   CIERRE_FONDO_VENTAS_PROVIDER_NAME,
 } from "../../constants";
@@ -49,11 +51,13 @@ type ShowToastFn = (msg: string, type?: "success" | "error" | "info" | "warning"
 
 export async function handleDeleteLatestDailyClosing(
   reason: string,
+  requester: DeletionRequesterOption | null | undefined,
   deps: {
     isSuperAdminUser: boolean;
     company: string | null;
     accountKey: string;
     user: { id?: string; email?: string; name?: string; role?: string } | null;
+    ownerAdminEmail?: string | null;
     fondoEntries: FondoEntry[];
     setFondoEntries: (entries: FondoEntry[] | ((prev: FondoEntry[]) => FondoEntry[])) => void;
     setLedgerSnapshot: (snapshot: LedgerSnapshotShape | ((prev: LedgerSnapshotShape) => LedgerSnapshotShape)) => void;
@@ -85,6 +89,20 @@ export async function handleDeleteLatestDailyClosing(
   const trimmedReason = String(reason || "").trim();
   if (!trimmedReason) {
     throw new Error("Debe indicar un motivo");
+  }
+
+  const requesterId = String(requester?.id || "").trim();
+  const requesterName = String(requester?.name || "").trim();
+  const requesterSource = requester?.source;
+  const requesterEmployeeIndex = requester?.employeeIndex;
+  if (
+    !requesterId ||
+    !requesterName ||
+    !requesterSource ||
+    (requesterSource === "control-horario" &&
+      !Number.isInteger(requesterEmployeeIndex))
+  ) {
+    throw new Error("Debe seleccionar quién solicitó el borrado");
   }
 
   if (deps.deleteLatestClosingInProgressRef.current) {
@@ -126,7 +144,7 @@ export async function handleDeleteLatestDailyClosing(
       deps.storageSnapshotRef.current?.state?.lockedUntil ?? null;
     const lockedUntilAfter = latestAfter?.createdAt ?? null;
 
-    await DailyClosingsService.deleteLatestClosing(normalizedCompany, {
+    const deletion = await DailyClosingsService.deleteLatestClosing(normalizedCompany, {
       expectedClosingId: latest.id,
       reason: trimmedReason,
       deletedBy: {
@@ -135,10 +153,36 @@ export async function handleDeleteLatestDailyClosing(
         name: deps.user?.name,
         role: deps.user?.role,
       },
+      requestedBy: {
+        id: requesterId,
+        name: requesterName,
+        source: requesterSource,
+        ...(requesterEmployeeIndex === undefined
+          ? {}
+          : { employeeIndex: requesterEmployeeIndex }),
+      },
       relatedAdjustments,
       lockedUntilBefore,
       lockedUntilAfter,
     });
+
+    const emailDelivery = await queueFondoDeletionEmail({
+      to: deps.ownerAdminEmail,
+      company: normalizedCompany,
+      deletionKind: "daily-closing",
+      originalDateISO: latest.closingDate,
+      deletedAtISO: deletion.deletedAtISO,
+      originalManager: latest.manager,
+      requesterName,
+      reason: trimmedReason,
+    });
+    if (emailDelivery.status !== "sent") {
+      deps.showToast(
+        "Cierre eliminado, pero no se pudo notificar por correo al administrador encargado.",
+        "warning",
+        6000,
+      );
+    }
 
     deps.setDailyClosings((prev) => prev.filter((d) => d.id !== latest.id));
     deps.setExpandedClosings((prev) => {

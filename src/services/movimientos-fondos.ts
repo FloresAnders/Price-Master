@@ -333,6 +333,16 @@ export class MovimientosFondosService {
     );
   }
 
+  static buildMovementDeletionAuditRef(docId: string, auditId: string) {
+    return doc(
+      db,
+      this.COLLECTION_NAME,
+      docId,
+      "deletions",
+      auditId,
+    );
+  }
+
   static subscribeToLedger<T = unknown>(
     docId: string,
     onNext: (snapshot: {

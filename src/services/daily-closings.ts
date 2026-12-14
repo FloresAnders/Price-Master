@@ -798,6 +798,12 @@ export class DailyClosingsService {
         name?: string;
         role?: string;
       };
+      requestedBy: {
+        id: string;
+        name: string;
+        source: "user" | "control-horario";
+        employeeIndex?: number;
+      };
       relatedAdjustments?: unknown[];
       lockedUntilBefore?: string | null;
       lockedUntilAfter?: string | null;
@@ -806,6 +812,7 @@ export class DailyClosingsService {
     deleted: DailyClosingRecord;
     latestAfter: DailyClosingRecord | null;
     deletedBackupId: string;
+    deletedAtISO: string;
   }> {
     const docId = this.buildDocumentId(company);
     if (!docId) {
@@ -820,6 +827,20 @@ export class DailyClosingsService {
     const reason = String(params?.reason || "").trim();
     if (!reason) {
       throw new Error("Debe indicar un motivo para eliminar el cierre");
+    }
+
+    const requestedById = String(params?.requestedBy?.id || "").trim();
+    const requestedByName = String(params?.requestedBy?.name || "").trim();
+    const requestedBySource = params?.requestedBy?.source;
+    const requestedByEmployeeIndex = params?.requestedBy?.employeeIndex;
+    if (
+      !requestedById ||
+      !requestedByName ||
+      !requestedBySource ||
+      (requestedBySource === "control-horario" &&
+        !Number.isInteger(requestedByEmployeeIndex))
+    ) {
+      throw new Error("Debe seleccionar quién solicitó el borrado");
     }
 
     const existingDocument = await this.getDocument(docId);
@@ -894,6 +915,14 @@ export class DailyClosingsService {
         deletedAtServer: serverTimestamp(),
         reason,
         deletedBy: params?.deletedBy ?? {},
+        requestedBy: {
+          id: requestedById,
+          name: requestedByName,
+          source: requestedBySource,
+          ...(requestedBySource === "control-horario"
+            ? { employeeIndex: requestedByEmployeeIndex }
+            : {}),
+        },
         lockedUntilBefore: params?.lockedUntilBefore ?? null,
         lockedUntilAfter: params?.lockedUntilAfter ?? null,
         deletedClosing: latest,
@@ -919,6 +948,6 @@ export class DailyClosingsService {
     // 2) Persist updated closings document
     await FirestoreService.addWithId(COLLECTION_NAME, docId, payload);
 
-    return { deleted: latest, latestAfter, deletedBackupId };
+    return { deleted: latest, latestAfter, deletedBackupId, deletedAtISO };
   }
 }

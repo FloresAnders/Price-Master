@@ -18,6 +18,7 @@ import {
   type LedgerBalanceSnapshot,
 } from "./ledgerState";
 import { acceptLedgerSnapshot } from "../../hooks/fondo/ledgerSnapshotGuard";
+import { serverTimestamp } from "firebase/firestore";
 
 type V2MovementsCacheEntry = {
   loaded: boolean;
@@ -41,14 +42,28 @@ export interface PersistMovementDeps {
   applyCommittedLedger?: (docKey: string, ledger: MovementStorage<FondoEntry>) => boolean;
 }
 
+export type CriticalMovementDeletionAuditInput = {
+  deletionKind: "cash-opening" | "sales-fund-closing";
+  reason: string;
+  requestedBy: {
+    id: string;
+    name: string;
+    source: "user" | "control-horario";
+    employeeIndex?: number;
+  };
+};
+
+export type PersistMovementChange = {
+  upsert?: FondoEntry;
+  deleteId?: string;
+  before?: FondoEntry | null;
+  deletionAudit?: CriticalMovementDeletionAuditInput;
+};
+
 export async function persistMovementToFirestore(
   updatedEntries: FondoEntry[],
   operationType: "create" | "edit" | "delete",
-  change: {
-    upsert?: FondoEntry;
-    deleteId?: string;
-    before?: FondoEntry | null;
-  } | undefined,
+  change: PersistMovementChange | undefined,
   extraWrites: LedgerExtraWrites<FondoEntry> | undefined,
   deps: PersistMovementDeps,
 ): Promise<{
@@ -58,6 +73,7 @@ export async function persistMovementToFirestore(
   revision?: number;
   clientMutationId?: string;
   errorReason?: string;
+  deletedAtISO?: string;
 }> {
   const { company, accountKey, storageSnapshotRef, v2MovementsCacheRef } = deps;
   const normalizedCompany = (company || "").trim();
@@ -77,6 +93,31 @@ export async function persistMovementToFirestore(
     deps.registerLocalMutation?.(clientMutationId);
     const movementId = change?.upsert?.id ?? change?.deleteId ?? "";
     if (!movementId) throw new Error("MOVEMENT_ID_REQUIRED");
+
+    const deletionAudit =
+      operationType === "delete" ? change?.deletionAudit : undefined;
+    const deletionReason = String(deletionAudit?.reason || "").trim();
+    const requesterId = String(deletionAudit?.requestedBy?.id || "").trim();
+    const requesterName = String(deletionAudit?.requestedBy?.name || "").trim();
+    const requesterSource = deletionAudit?.requestedBy?.source;
+    const requesterEmployeeIndex = deletionAudit?.requestedBy?.employeeIndex;
+    if (
+      deletionAudit &&
+      (!deletionReason ||
+        !requesterId ||
+        !requesterName ||
+        !requesterSource ||
+        (requesterSource === "control-horario" &&
+          !Number.isInteger(requesterEmployeeIndex)))
+    ) {
+      throw new Error("CRITICAL_DELETION_AUDIT_REQUIRED");
+    }
+    const deletionAuditRef = deletionAudit
+      ? MovimientosFondosService.buildMovementDeletionAuditRef(
+          companyKey,
+          movementId,
+        )
+      : null;
 
     let storedMovement: FondoEntry | undefined;
     if (operationType !== "delete") {
@@ -107,9 +148,46 @@ export async function persistMovementToFirestore(
       movementId,
       accountId: accountKey,
       after: storedMovement,
-      prepareExtraWrites: typeof extraWrites === "function"
-        ? undefined
-        : extraWrites?.prepare,
+      prepareExtraWrites: async (reader, context) => {
+        const preparedExternalWrites = typeof extraWrites === "function"
+          ? undefined
+          : await extraWrites?.prepare(reader, context);
+        const facturaMirrorRefs: ReturnType<typeof FacturasService.buildMovementRef>[] = [];
+        const before = context.before;
+        // Cash openings and sales closings are not mirrored invoice documents.
+        if (operationType === "delete" && !deletionAudit && before && shouldDeleteFacturasMirror(before)) {
+          const deletedId = before.id;
+          facturaMirrorRefs.push(
+            FacturasService.buildMovementRef(normalizedCompany, deletedId),
+            FacturasService.buildMovementRef(normalizedCompany, `${deletedId}-NC`),
+          );
+          const manualCreditNotes = Array.isArray(before.appliedCreditNotes)
+            ? before.appliedCreditNotes.filter((note) =>
+                String(note?.id || "").startsWith(`manual-nc-${deletedId}-`),
+              )
+            : [];
+          manualCreditNotes.forEach((_, index) => {
+            facturaMirrorRefs.push(FacturasService.buildMovementRef(
+              normalizedCompany,
+              `${deletedId}-NC-${index + 1}`,
+            ));
+          });
+        }
+
+        const existingFacturaMirrorRefs: typeof facturaMirrorRefs = [];
+        for (const facturaMirrorRef of facturaMirrorRefs) {
+          const snapshot = await reader.get(facturaMirrorRef);
+          if (snapshot.exists()) existingFacturaMirrorRefs.push(facturaMirrorRef);
+        }
+
+        if (!preparedExternalWrites && existingFacturaMirrorRefs.length === 0) return;
+        return (writer) => {
+          preparedExternalWrites?.(writer);
+          existingFacturaMirrorRefs.forEach((facturaMirrorRef) => {
+            writer.delete(facturaMirrorRef);
+          });
+        };
+      },
       mutateLedger: ({ ledger, before }) => {
         const result = applyLedgerMovementMutation({
           storage: MovimientosFondosService.ensureMovementStorageShape<FondoEntry>(
@@ -130,21 +208,32 @@ export async function persistMovementToFirestore(
       },
       extraWrites: (writer, { before }) => {
         if (typeof extraWrites === "function") extraWrites(writer);
-        if (operationType === "delete" && before && shouldDeleteFacturasMirror(before)) {
-          const deletedId = before.id;
-          writer.delete(FacturasService.buildMovementRef(normalizedCompany, deletedId));
-          writer.delete(FacturasService.buildMovementRef(normalizedCompany, `${deletedId}-NC`));
-          const manualCreditNotes = Array.isArray(before.appliedCreditNotes)
-            ? before.appliedCreditNotes.filter((note) =>
-                String(note?.id || "").startsWith(`manual-nc-${deletedId}-`),
-              )
-            : [];
-          manualCreditNotes.forEach((_, index) => {
-            writer.delete(FacturasService.buildMovementRef(
-              normalizedCompany,
-              `${deletedId}-NC-${index + 1}`,
-            ));
-          });
+        if (deletionAudit && deletionAuditRef && before) {
+          const originalMovement: Record<string, unknown> = { ...before };
+          delete originalMovement.id;
+          writer.set(
+            deletionAuditRef,
+            {
+              kind: "FondoCriticalMovementDeletionAudit",
+              version: 1,
+              company: normalizedCompany,
+              accountId: accountKey,
+              originalMovementId: movementId,
+              deletionKind: deletionAudit.deletionKind,
+              reason: deletionReason,
+              requestedBy: {
+                id: requesterId,
+                name: requesterName,
+                source: requesterSource,
+                ...(requesterSource === "control-horario"
+                  ? { employeeIndex: requesterEmployeeIndex }
+                  : {}),
+              },
+              deletedAt: nowISO,
+              deletedAtServer: serverTimestamp(),
+              originalMovement,
+            },
+          );
         }
       },
     });
@@ -201,6 +290,7 @@ export async function persistMovementToFirestore(
       ledgerSnapshot: applied ? committedSnapshot ?? undefined : undefined,
       revision: committed.ledger.state.revision ?? 0,
       clientMutationId,
+      ...(operationType === "delete" ? { deletedAtISO: nowISO } : {}),
     };
   } catch (err) {
     console.error(`[PERSIST-IMMEDIATE] Error guardando ${operationType} a Firestore:`, err);
