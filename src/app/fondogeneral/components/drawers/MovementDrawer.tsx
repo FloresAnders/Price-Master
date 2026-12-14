@@ -18,6 +18,7 @@ import {
   isCreditNotePaymentRoundUpEligible,
   roundCreditNotePaymentAmount,
 } from "../../utils/helpers";
+import { calculateTotalRoundingSummary } from "../../utils/fondo/totalRounding";
 import {
   applyFondoGeneralIncomeSuggestion,
   applyFondoGeneralPaymentSuggestion,
@@ -118,6 +119,7 @@ export function MovementDrawer({
     const list: Array<{
       invoiceNumber: string;
       amount: number;
+      amountBeforeRounding: number;
       rebateAmount: number;
       roundingAmount: number;
       roundingPrefix: string;
@@ -128,6 +130,7 @@ export function MovementDrawer({
       {
         invoiceNumber: invoiceNumber || "—",
         amount: confirmPaymentAmount,
+        amountBeforeRounding: confirmPaymentBeforeRound,
         rebateAmount: confirmRebateAmount,
         roundingAmount: confirmRoundingAmount,
         roundingPrefix: confirmRoundingPrefix,
@@ -166,6 +169,7 @@ export function MovementDrawer({
         return {
           invoiceNumber: String(extra.invoiceNumber || "").trim() || "—",
           amount: paymentAmount,
+          amountBeforeRounding: amountBeforeRound,
           rebateAmount: extraRebate,
           roundingAmount: Math.abs(amountBeforeRound - paymentAmount),
           roundingPrefix: paymentAmount > amountBeforeRound ? "+ " : "- ",
@@ -175,7 +179,32 @@ export function MovementDrawer({
         };
       }),
     ];
-    return list;
+    const groupedSummary = calculateTotalRoundingSummary({
+      amountsBeforeRounding: list.map(
+        (invoice) => invoice.amountBeforeRounding,
+      ),
+      individualRoundedAmounts: list.map((invoice) => invoice.amount),
+      roundTotalUp:
+        Boolean(agregarMovimientoProps.roundUpTotalToThousand) &&
+        !editingEntry &&
+        agregarMovimientoProps.invoiceDocType === "FCO",
+      currency: currency ?? "CRC",
+      accountKey: agregarMovimientoProps.accountKey,
+    });
+
+    return list.map((invoice, index) => {
+      const effectiveAmount =
+        groupedSummary.effectiveRoundedAmounts[index] ?? invoice.amount;
+      return {
+        ...invoice,
+        amount: effectiveAmount,
+        roundingAmount: Math.abs(
+          invoice.amountBeforeRounding - effectiveAmount,
+        ),
+        roundingPrefix:
+          effectiveAmount >= invoice.amountBeforeRounding ? "+ " : "- ",
+      };
+    });
   }, [
     invoiceNumber,
     confirmPaymentAmount,
@@ -188,8 +217,11 @@ export function MovementDrawer({
     isEgreso,
     isIngreso,
     currency,
+    editingEntry,
     agregarMovimientoProps.accountKey,
+    agregarMovimientoProps.invoiceDocType,
     agregarMovimientoProps.roundUpToThousand,
+    agregarMovimientoProps.roundUpTotalToThousand,
   ]);
   const activeInvoice =
     invoicesToConfirm[confirmInvoiceIndex] ?? invoicesToConfirm[0];
