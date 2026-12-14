@@ -12,6 +12,33 @@ export interface ExtraInvoice {
   roundUpToThousand?: boolean;
 }
 
+export function areExtraInvoicesComplete(
+  extraInvoices: ExtraInvoice[],
+): boolean {
+  return extraInvoices.every((invoice) => {
+    const invoiceNumberValid = /^[0-9]{1,4}$/.test(
+      String(invoice.invoiceNumber || "").trim(),
+    );
+    const amount = Number.parseFloat(
+      String(invoice.amount || "").replace(/\s/g, ""),
+    );
+    if (!invoiceNumberValid || !Number.isFinite(amount) || amount <= 0) {
+      return false;
+    }
+
+    const creditNotesTotal = (invoice.creditNotes ?? []).reduce(
+      (sum, creditNote) =>
+        sum +
+        Math.max(
+          0,
+          Math.round((Number(creditNote.amount) || 0) * 100) / 100,
+        ),
+      0,
+    );
+    return creditNotesTotal <= amount;
+  });
+}
+
 interface Props {
   mode: "all" | "ingreso" | "egreso";
   fondoEntries: FondoEntry[];

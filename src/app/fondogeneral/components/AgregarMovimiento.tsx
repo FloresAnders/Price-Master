@@ -154,6 +154,11 @@ type AgregarMovimientoProps = {
   showClosingTurnoSelector?: boolean;
   closingTurnoSelection?: "" | "D" | "N" | "none";
   onClosingTurnoSelectionChange?: (value: "" | "D" | "N" | "none") => void;
+  pendingMovementQueueCount?: number;
+  onOpenPendingMovementQueue?: () => void;
+  onQueueCurrentMovement?: () => void;
+  isQueueCurrentMovementDisabled?: boolean;
+  isQueueCurrentMovementSaving?: boolean;
 };
 
 const AgregarMovimiento: React.FC<AgregarMovimientoProps> = ({
@@ -237,6 +242,11 @@ const AgregarMovimiento: React.FC<AgregarMovimientoProps> = ({
   showClosingTurnoSelector = false,
   closingTurnoSelection = "",
   onClosingTurnoSelectionChange,
+  pendingMovementQueueCount = 0,
+  onOpenPendingMovementQueue,
+  onQueueCurrentMovement,
+  isQueueCurrentMovementDisabled = false,
+  isQueueCurrentMovementSaving = false,
 }) => {
   const providerInputId = React.useId();
   const providerErrorId = React.useId();
@@ -819,6 +829,19 @@ const AgregarMovimiento: React.FC<AgregarMovimientoProps> = ({
 
         <div className="grid gap-4">
           <div>
+            {pendingMovementQueueCount > 0 && onOpenPendingMovementQueue && (
+              <div className="mb-2 flex justify-end">
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={onOpenPendingMovementQueue}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-100 transition hover:border-amber-300/60 hover:bg-amber-500/20"
+                >
+                  <FileText className="h-4 w-4" />
+                  Pendientes ({pendingMovementQueueCount})
+                </button>
+              </div>
+            )}
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label htmlFor={providerInputId} className={labelClass}>
                 <Search className="h-3.5 w-3.5" />
@@ -1952,66 +1975,90 @@ const AgregarMovimiento: React.FC<AgregarMovimientoProps> = ({
         </section>
       )}
 
-      <div className="sticky bottom-0 -mx-3 flex justify-center gap-2 border-t border-cyan-700/25 bg-[#0d1117]/95 px-3 py-3 backdrop-blur sm:-mx-0 sm:px-0">
-        {editingEntryId && (
+      <div className="sticky bottom-0 -mx-3 flex flex-col items-center gap-2 border-t border-cyan-700/25 bg-[#0d1117]/95 px-3 py-3 backdrop-blur sm:-mx-0 sm:px-0">
+        <div className="flex justify-center gap-2">
+          {editingEntryId && (
+            <button
+              type="button"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded border border-[var(--input-border)] px-4 text-sm font-semibold text-[var(--foreground)] transition-all duration-150 hover:border-cyan-500/45 hover:bg-cyan-950/25 active:scale-[0.99] disabled:opacity-50"
+              onClick={onCancelEditing}
+            >
+              <XCircle className="h-4 w-4" />
+              <span>Cancelar</span>
+            </button>
+          )}
           <button
             type="button"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded border border-[var(--input-border)] px-4 text-sm font-semibold text-[var(--foreground)] transition-all duration-150 hover:border-cyan-500/45 hover:bg-cyan-950/25 active:scale-[0.99] disabled:opacity-50"
-            onClick={onCancelEditing}
+            className="inline-flex h-11 min-w-[148px] items-center justify-center gap-2 rounded border border-cyan-400/45 bg-cyan-500/20 px-5 text-sm font-semibold text-cyan-50 shadow-sm shadow-cyan-950/20 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300/70 hover:bg-cyan-500/30 hover:shadow-md hover:shadow-cyan-950/30 active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:translate-y-0 disabled:border-[var(--input-border)] disabled:bg-cyan-950/15 disabled:text-[var(--muted-foreground)] disabled:opacity-60"
+            onClick={() => void onSubmit()}
+            disabled={isSubmitDisabled || isSaving || cooldownActive}
           >
-            <XCircle className="h-4 w-4" />
-            <span>Cancelar</span>
+            {isSaving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Guardando...
+              </>
+            ) : cooldownActive ? (
+              <>
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 -rotate-90 text-cyan-300"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r={cooldownRingRadius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeOpacity="0.3"
+                    strokeWidth="3"
+                  />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r={cooldownRingRadius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeDasharray={cooldownRingCircumference}
+                    strokeDashoffset={cooldownRingCircumference * (1 - cooldownFraction)}
+                    className="transition-all duration-1000 ease-linear"
+                  />
+                </svg>
+                <span>{cooldownSec}s</span>
+              </>
+            ) : (
+              <>
+                <Save className="h-4 w-4" />
+                {editingEntryId ? "Actualizar" : "Guardar"}
+              </>
+            )}
           </button>
+        </div>
+        {!editingEntryId && !isSubmitDisabled && onQueueCurrentMovement && (
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              onClick={onQueueCurrentMovement}
+              disabled={
+                isSubmitDisabled ||
+                isSaving ||
+                isQueueCurrentMovementDisabled ||
+                isQueueCurrentMovementSaving
+              }
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 text-xs font-semibold text-amber-100 transition hover:border-amber-300/60 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:border-[var(--input-border)] disabled:bg-transparent disabled:text-[var(--muted-foreground)] disabled:opacity-60"
+            >
+              {isQueueCurrentMovementSaving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus className="h-4 w-4" />
+              )}
+              {isQueueCurrentMovementSaving ? "Guardando pendiente..." : "Agregar otro"}
+            </button>
+          </div>
         )}
-        <button
-          type="button"
-          className="inline-flex h-11 min-w-[148px] items-center justify-center gap-2 rounded border border-cyan-400/45 bg-cyan-500/20 px-5 text-sm font-semibold text-cyan-50 shadow-sm shadow-cyan-950/20 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300/70 hover:bg-cyan-500/30 hover:shadow-md hover:shadow-cyan-950/30 active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:translate-y-0 disabled:border-[var(--input-border)] disabled:bg-cyan-950/15 disabled:text-[var(--muted-foreground)] disabled:opacity-60"
-          onClick={() => void onSubmit()}
-          disabled={isSubmitDisabled || isSaving || cooldownActive}
-        >
-          {isSaving ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Guardando...
-            </>
-          ) : cooldownActive ? (
-            <>
-              <svg
-                viewBox="0 0 24 24"
-                className="h-4 w-4 -rotate-90 text-cyan-300"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r={cooldownRingRadius}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeOpacity="0.3"
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="12"
-                  cy="12"
-                  r={cooldownRingRadius}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeDasharray={cooldownRingCircumference}
-                  strokeDashoffset={cooldownRingCircumference * (1 - cooldownFraction)}
-                  className="transition-all duration-1000 ease-linear"
-                />
-              </svg>
-              <span>{cooldownSec}s</span>
-            </>
-          ) : (
-            <>
-              <Save className="h-4 w-4" />
-              {editingEntryId ? "Actualizar" : "Guardar"}
-            </>
-          )}
-        </button>
       </div>
     </div>
   );

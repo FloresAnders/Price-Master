@@ -86,6 +86,7 @@ import DailyClosingModal, {
 import DailyClosingSummaryModal from "../modals/DailyClosingSummaryModal";
 import CashOpeningModal, { CashOpeningFormValues } from "../modals/CashOpeningModal";
 import FacturaPaymentModal from "../modals/FacturaPaymentModal";
+import { PendingMovementQueueModal } from "../modals/PendingMovementQueueModal";
 import { FondoTotalsSummary } from "../FondoTotalsSummary";
 import { FondoCurrentBalanceCard } from "../FondoCurrentBalanceCard";
 import { ClosingBalanceDisplay } from "../ClosingBalanceDisplay";
@@ -102,7 +103,20 @@ import { MovementDrawer } from "../drawers/MovementDrawer";
 import { MovementNotesBlock } from "../MovementNotesBlock";
 import { ResizableMovementsViewport } from "../ResizableMovementsViewport";
 import { ResponsiveMovementViews } from "../ResponsiveMovementViews";
-import type { ExtraInvoice } from "../../hooks/movements/useMovementForm";
+import {
+  areExtraInvoicesComplete,
+  type ExtraInvoice,
+} from "../../hooks/movements/useMovementForm";
+import {
+  buildMovementQueueScopeKey,
+  buildMovementQueueSummary,
+  deleteMovementQueueItem,
+  isMovementQueueLoadCurrent,
+  listMovementQueueItems,
+  resolveQueueItemIdToDelete,
+  upsertMovementQueueItem,
+  type FondoMovementQueueItem,
+} from "../../utils/fondo/movementQueueDb";
 import { handleSaveManualCreditNote as handleSaveManualCreditNoteFn } from "../../utils/fondo/manualCreditNote";
 import { shouldKeepPendingCreditNotesLoaded } from "../../utils/invoicePayment/creditNotes";
 import {
@@ -329,6 +343,7 @@ type ClosingTimeRequestState = {
 } | null;
 
 type MovementDraftState = {
+  queueItemId: string | null;
   selectedProvider: string;
   invoiceNumber: string;
   extraInvoices: ExtraInvoice[];
@@ -1099,6 +1114,107 @@ export function FondoSection({
   const [cierreFondoVentasTurnoSelection, setCierreFondoVentasTurnoSelection] =
     useState<"" | "D" | "N" | "none">("");
 
+  const [activeMovementQueueItemId, setActiveMovementQueueItemId] =
+    useState<string | null>(null);
+  const [movementQueueItems, setMovementQueueItems] = useState<
+    FondoMovementQueueItem<MovementDraftState>[]
+  >([]);
+  const [movementQueueModalOpen, setMovementQueueModalOpen] = useState(false);
+  const [movementQueueLoading, setMovementQueueLoading] = useState(false);
+  const [movementQueueSaving, setMovementQueueSaving] = useState(false);
+  const [movementQueueDeletingId, setMovementQueueDeletingId] = useState<
+    string | null
+  >(null);
+  const movementQueueScopeKey = useMemo(() => {
+    const userId = String(user?.id || user?.email || "").trim();
+    const ownerId = String(activeOwnerId || resolvedOwnerId || "").trim();
+    const companyId = String(company || "").trim();
+    if (!userId || !ownerId || !companyId) return "";
+    try {
+      return buildMovementQueueScopeKey({
+        databaseId: firestoreDatabaseId || "(default)",
+        userId,
+        ownerId,
+        companyId,
+        accountId: accountKey,
+        namespace,
+      });
+    } catch {
+      return "";
+    }
+  }, [
+    accountKey,
+    activeOwnerId,
+    company,
+    namespace,
+    resolvedOwnerId,
+    user?.email,
+    user?.id,
+  ]);
+  const movementQueueLoadRequestRef = useRef(0);
+  const movementQueueScopeRef = useRef(movementQueueScopeKey);
+  movementQueueScopeRef.current = movementQueueScopeKey;
+  const refreshMovementQueue = useCallback(async () => {
+    const requestId = ++movementQueueLoadRequestRef.current;
+    const requestScopeKey = movementQueueScopeKey;
+    setMovementQueueItems([]);
+    if (!movementQueueScopeKey) {
+      setMovementQueueLoading(false);
+      return [] as FondoMovementQueueItem<MovementDraftState>[];
+    }
+    setMovementQueueLoading(true);
+    try {
+      const items = await listMovementQueueItems<MovementDraftState>(
+        requestScopeKey,
+      );
+      if (
+        !isMovementQueueLoadCurrent(
+          requestId,
+          movementQueueLoadRequestRef.current,
+          requestScopeKey,
+          movementQueueScopeRef.current,
+        )
+      ) {
+        return [] as FondoMovementQueueItem<MovementDraftState>[];
+      }
+      setMovementQueueItems(items);
+      return items;
+    } catch (error) {
+      if (
+        !isMovementQueueLoadCurrent(
+          requestId,
+          movementQueueLoadRequestRef.current,
+          requestScopeKey,
+          movementQueueScopeRef.current,
+        )
+      ) {
+        return [] as FondoMovementQueueItem<MovementDraftState>[];
+      }
+      console.error("[FG] No se pudo cargar la cola de movimientos:", error);
+      showToast(
+        "No se pudieron cargar los movimientos pendientes de este dispositivo.",
+        "error",
+        5000,
+      );
+      return [] as FondoMovementQueueItem<MovementDraftState>[];
+    } finally {
+      if (
+        isMovementQueueLoadCurrent(
+          requestId,
+          movementQueueLoadRequestRef.current,
+          requestScopeKey,
+          movementQueueScopeRef.current,
+        )
+      ) {
+        setMovementQueueLoading(false);
+      }
+    }
+  }, [movementQueueScopeKey, showToast]);
+
+  useEffect(() => {
+    void refreshMovementQueue();
+  }, [refreshMovementQueue]);
+
   const movementDraftWriteSuppressedRef = useRef(false);
   const restoringMovementDraftRef = useRef(false);
   const movementDraftStorageKey = useMemo(() => {
@@ -1110,6 +1226,7 @@ export function FondoSection({
 
   const buildMovementDraft = useCallback(
     (): MovementDraftState => ({
+      queueItemId: activeMovementQueueItemId,
       selectedProvider,
       invoiceNumber,
       extraInvoices,
@@ -1129,6 +1246,7 @@ export function FondoSection({
       manualCreditNoteDrafts,
     }),
     [
+      activeMovementQueueItemId,
       selectedProvider,
       invoiceNumber,
       extraInvoices,
@@ -1193,13 +1311,13 @@ export function FondoSection({
     }
   }, [buildMovementDraft, editingEntryId, movementDraftStorageKey]);
 
-  const restoreMovementDraft = useCallback(() => {
-    if (!movementDraftStorageKey || typeof window === "undefined") return false;
-    try {
-      const raw = localStorage.getItem(movementDraftStorageKey);
-      if (!raw) return false;
-      const draft = JSON.parse(raw) as Partial<MovementDraftState>;
+  const applyMovementDraft = useCallback(
+    (
+      draft: Partial<MovementDraftState>,
+      queueItemId = draft.queueItemId ?? null,
+    ) => {
       restoringMovementDraftRef.current = true;
+      setActiveMovementQueueItemId(queueItemId);
       setSelectedProvider(String(draft.selectedProvider || ""));
       setInvoiceNumber(String(draft.invoiceNumber || ""));
       setExtraInvoices(
@@ -1210,9 +1328,7 @@ export function FondoSection({
         (draft.paymentType || "COMPRA INVENTARIO") as FondoEntry["paymentType"],
       );
       setRoundUpInvoicePayment(Boolean(draft.roundUpInvoicePayment));
-      setRoundUpMainInvoicePayment(
-        draft.roundUpMainInvoicePayment !== false,
-      );
+      setRoundUpMainInvoicePayment(draft.roundUpMainInvoicePayment !== false);
       setRoundUpTotalToThousand(Boolean(draft.roundUpTotalToThousand));
       setEgreso(String(draft.egreso || ""));
       setIngreso(String(draft.ingreso || ""));
@@ -1240,28 +1356,40 @@ export function FondoSection({
           : [],
       );
       movementDraftWriteSuppressedRef.current = false;
+    },
+    [
+      setSelectedProvider,
+      setInvoiceNumber,
+      setExtraInvoices,
+      setInvoiceDocType,
+      setPaymentType,
+      setRoundUpInvoicePayment,
+      setRoundUpMainInvoicePayment,
+      setEgreso,
+      setIngreso,
+      setManager,
+      setManager2,
+      setNotes,
+      setMovementCurrency,
+      setSelectedAppliedCreditNoteIds,
+      setSelectedPendingCreditInvoiceIds,
+      setManualCreditNoteDrafts,
+    ],
+  );
+
+  const restoreMovementDraft = useCallback(() => {
+    if (!movementDraftStorageKey || typeof window === "undefined") return false;
+    try {
+      const raw = localStorage.getItem(movementDraftStorageKey);
+      if (!raw) return false;
+      applyMovementDraft(JSON.parse(raw) as Partial<MovementDraftState>);
       return true;
     } catch {
       return false;
     }
   }, [
     movementDraftStorageKey,
-    setSelectedProvider,
-    setInvoiceNumber,
-    setExtraInvoices,
-    setInvoiceDocType,
-    setPaymentType,
-    setRoundUpInvoicePayment,
-    setRoundUpMainInvoicePayment,
-    setEgreso,
-    setIngreso,
-    setManager,
-    setManager2,
-    setNotes,
-    setMovementCurrency,
-    setSelectedAppliedCreditNoteIds,
-    setSelectedPendingCreditInvoiceIds,
-    setManualCreditNoteDrafts,
+    applyMovementDraft,
   ]);
 
   useEffect(() => {
@@ -2386,6 +2514,7 @@ export function FondoSection({
 
 
   const resetFondoForm = useCallback(() => {
+    setActiveMovementQueueItemId(null);
     setSelectedProvider("");
     setInvoiceNumber("");
     setExtraInvoices([]);
@@ -2406,6 +2535,8 @@ export function FondoSection({
     setManualCreditNoteError("");
     setPaymentType("COMPRA INVENTARIO");
     setNotes("");
+    setRoundUpInvoicePayment(false);
+    setRoundUpMainInvoicePayment(true);
     setRoundUpTotalToThousand(false);
     setEditingEntryId(null);
     // Clear all validation errors
@@ -2749,6 +2880,9 @@ export function FondoSection({
 
   const handleSubmitFondo = async (confirmedRoundUpSelections?: boolean[]) => {
     createMovementValidationIdRef.current += 1;
+    const queuedItemIdAtSubmit = editingEntryId
+      ? null
+      : activeMovementQueueItemId;
     let movementSaved = false;
     const trackedPersistCreatedMovement: typeof persistCreatedMovement =
       async (...args) => {
@@ -2854,6 +2988,29 @@ export function FondoSection({
         "[FONDO] Movimiento guardado; fallo posterior al persistir:",
         error,
       );
+    }
+    const queueItemIdToDelete = resolveQueueItemIdToDelete(
+      movementSaved,
+      queuedItemIdAtSubmit,
+    );
+    if (queueItemIdToDelete && movementQueueScopeKey) {
+      try {
+        await deleteMovementQueueItem(
+          queueItemIdToDelete,
+          movementQueueScopeKey,
+        );
+        await refreshMovementQueue();
+      } catch (error) {
+        console.error(
+          "[FG] Movimiento guardado; pendiente local no eliminado:",
+          error,
+        );
+        showToast(
+          "Movimiento guardado, pero el pendiente local no pudo eliminarse. Elimínalo manualmente.",
+          "warning",
+          7000,
+        );
+      }
     }
     return movementSaved;
   };
@@ -3598,6 +3755,9 @@ export function FondoSection({
   const requiredAmountProvided = isEgreso
     ? egreso.trim().length > 0
     : ingreso.trim().length > 0;
+  const extraInvoicesComplete =
+    extraInvoices.length === 0 ||
+    (invoiceDocType !== "FCR" && areExtraInvoicesComplete(extraInvoices));
 
   const selectedAppliedCreditNotes = useMemo(() => {
     if (!isEgreso || editingEntryId) return [];
@@ -3689,6 +3849,140 @@ export function FondoSection({
           ),
       )
     : undefined;
+
+  const handleQueueCurrentMovement = useCallback(async () => {
+    if (!movementQueueScopeKey || editingEntryId || movementQueueSaving) return;
+    setMovementQueueSaving(true);
+    try {
+      const draft = buildMovementDraft();
+      const summary = buildMovementQueueSummary({
+        invoiceNumber,
+        extraInvoices,
+        mainAmountBeforeRounding: mainAmountBeforeRound,
+        mainAmountPayment: computedAmountPayment ?? mainAmountBeforeRound,
+        isEgreso,
+        isIngreso,
+        invoiceDocType,
+        roundUpToThousand: roundUpInvoicePayment,
+        roundUpTotalToThousand,
+        currency: movementCurrency,
+        accountKey,
+      });
+      const provider = movementProviders.find(
+        (item) => item.code === selectedProvider,
+      );
+      await upsertMovementQueueItem({
+        existingId: activeMovementQueueItemId,
+        scopeKey: movementQueueScopeKey,
+        providerCode: selectedProvider,
+        providerName: provider?.name || selectedProvider,
+        invoiceNumbers: summary.invoiceNumbers,
+        displayTotal: summary.displayTotal,
+        currency: movementCurrency,
+        draft,
+      });
+      await refreshMovementQueue();
+      clearMovementDraft();
+      resetFondoForm();
+      setMovementCurrency(currencyEnabled.CRC ? "CRC" : "USD");
+      showToast(
+        activeMovementQueueItemId
+          ? "Movimiento pendiente actualizado. Puedes agregar otro proveedor."
+          : "Movimiento agregado a pendientes. Puedes agregar otro proveedor.",
+        "success",
+        4000,
+      );
+    } catch (error) {
+      console.error("[FG] No se pudo guardar el movimiento pendiente:", error);
+      showToast(
+        "No se pudo agregar el movimiento a pendientes. Los datos siguen en el formulario.",
+        "error",
+        6000,
+      );
+    } finally {
+      setMovementQueueSaving(false);
+    }
+  }, [
+    accountKey,
+    activeMovementQueueItemId,
+    buildMovementDraft,
+    clearMovementDraft,
+    computedAmountPayment,
+    currencyEnabled.CRC,
+    editingEntryId,
+    extraInvoices,
+    invoiceDocType,
+    invoiceNumber,
+    isEgreso,
+    isIngreso,
+    mainAmountBeforeRound,
+    movementCurrency,
+    movementProviders,
+    movementQueueSaving,
+    movementQueueScopeKey,
+    refreshMovementQueue,
+    resetFondoForm,
+    roundUpInvoicePayment,
+    roundUpTotalToThousand,
+    selectedProvider,
+    setMovementCurrency,
+    showToast,
+  ]);
+
+  const handleLoadMovementQueueItem = useCallback(
+    (item: FondoMovementQueueItem<MovementDraftState>) => {
+      if (!movementQueueScopeKey || item.scopeKey !== movementQueueScopeKey) {
+        showToast(
+          "Este movimiento pendiente pertenece a otro fondo o sesión.",
+          "error",
+          5000,
+        );
+        return;
+      }
+      clearMovementDraft();
+      applyMovementDraft(item.draft, item.id);
+      setMovementQueueModalOpen(false);
+    },
+    [
+      applyMovementDraft,
+      clearMovementDraft,
+      movementQueueScopeKey,
+      showToast,
+    ],
+  );
+
+  const handleDeleteMovementQueueItem = useCallback(
+    async (item: FondoMovementQueueItem<MovementDraftState>) => {
+      if (!movementQueueScopeKey || movementQueueDeletingId) return;
+      setMovementQueueDeletingId(item.id);
+      try {
+        const deleted = await deleteMovementQueueItem(
+          item.id,
+          movementQueueScopeKey,
+        );
+        if (!deleted) {
+          throw new Error("El pendiente no existe en el alcance activo.");
+        }
+        if (activeMovementQueueItemId === item.id) {
+          setActiveMovementQueueItemId(null);
+        }
+        await refreshMovementQueue();
+        showToast("Movimiento pendiente eliminado.", "success", 3000);
+      } catch (error) {
+        console.error("[FG] No se pudo eliminar el movimiento pendiente:", error);
+        showToast("No se pudo eliminar el movimiento pendiente.", "error", 5000);
+      } finally {
+        setMovementQueueDeletingId(null);
+      }
+    },
+    [
+      activeMovementQueueItemId,
+      movementQueueDeletingId,
+      movementQueueScopeKey,
+      refreshMovementQueue,
+      showToast,
+    ],
+  );
 
   useEffect(() => {
     if (restoringMovementDraftRef.current) {
@@ -3863,6 +4157,7 @@ export function FondoSection({
     !company ||
     (!editingEntryId && isProviderSelectDisabled) ||
     !invoiceValid ||
+    !extraInvoicesComplete ||
     !requiredAmountProvided ||
     !egresoValid ||
     !ingresoValid ||
@@ -6692,6 +6987,26 @@ export function FondoSection({
             void handleRequestClosingTimeExtension();
           },
         }}
+        pendingMovementQueueCount={movementQueueItems.length}
+        onOpenPendingMovementQueue={() => {
+          setMovementQueueModalOpen(true);
+          void refreshMovementQueue();
+        }}
+        onQueueCurrentMovement={() => {
+          void handleQueueCurrentMovement();
+        }}
+        isQueueCurrentMovementDisabled={!movementQueueScopeKey}
+        isQueueCurrentMovementSaving={movementQueueSaving}
+      />
+
+      <PendingMovementQueueModal
+        open={movementQueueModalOpen}
+        items={movementQueueItems}
+        loading={movementQueueLoading}
+        deletingId={movementQueueDeletingId}
+        onClose={() => setMovementQueueModalOpen(false)}
+        onLoad={handleLoadMovementQueueItem}
+        onDelete={handleDeleteMovementQueueItem}
       />
 
       <ManualCreditNoteDrawer

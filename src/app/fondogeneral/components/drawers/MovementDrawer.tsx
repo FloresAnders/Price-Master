@@ -66,6 +66,7 @@ export function MovementDrawer({
   const [showIncomeCashEditor, setShowIncomeCashEditor] = useState(false);
   const confirmSaveLockedRef = useRef(false);
   const preparationRequestRef = useRef(0);
+  const suppressNextDrawerCloseRef = useRef(false);
   useFloatingActionsSuppression("movement-drawer", open);
   const {
     onSubmit,
@@ -373,11 +374,32 @@ export function MovementDrawer({
     }
     agregarMovimientoProps.onFieldKeyDown?.(event);
   };
+  const handleDrawerRequestClose = () => {
+    if (showConfirmModal) return;
+    if (suppressNextDrawerCloseRef.current) {
+      suppressNextDrawerCloseRef.current = false;
+      return;
+    }
+    onClose();
+  };
+  const handleCancelConfirm = () => {
+    if (confirmSaveLocked || isSaving) return;
+    suppressNextDrawerCloseRef.current = true;
+    window.setTimeout(() => {
+      suppressNextDrawerCloseRef.current = false;
+    }, 0);
+    preparationRequestRef.current += 1;
+    setShowConfirmModal(false);
+    setPreparedPaymentSuggestion(null);
+    setPreparedIncomeSuggestion(null);
+    setShowPaymentCashEditor(false);
+    setShowIncomeCashEditor(false);
+  };
   return (
     <Drawer
       anchor="right"
       open={open}
-      onClose={onClose}
+      onClose={handleDrawerRequestClose}
       PaperProps={{
         sx: {
           width: { xs: "100vw", sm: 520 },
@@ -668,15 +690,7 @@ export function MovementDrawer({
           actionType="assign"
           loading={isSaving || confirmSaveLocked}
           onConfirm={handleConfirmSave}
-          onCancel={() => {
-            if (confirmSaveLocked || isSaving) return;
-            preparationRequestRef.current += 1;
-            setShowConfirmModal(false);
-            setPreparedPaymentSuggestion(null);
-            setPreparedIncomeSuggestion(null);
-            setShowPaymentCashEditor(false);
-            setShowIncomeCashEditor(false);
-          }}
+          onCancel={handleCancelConfirm}
         />,
         document.body,
       )}
