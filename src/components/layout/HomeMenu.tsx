@@ -46,10 +46,11 @@ import {
   CircleDollarSign,
   ClipboardPenLine,
   NotebookPen,
+  LayoutGrid,
 } from "lucide-react";
 import AnimatedStickman from "../ui/AnimatedStickman";
 import { User, UserPermissions } from "../../types/firestore";
-import { getDefaultPermissions } from "../../utils/permissions";
+import { normalizeUserPermissions } from "../../utils/permissions";
 import { useProviders } from "../../hooks/useProviders";
 import { useControlPedido } from "../../hooks/useControlPedido";
 import { MovimientosFondosService } from "../../services/movimientos-fondos";
@@ -141,6 +142,13 @@ const menuItems = [
     icon: Banknote,
     description: "Administrar el fondo general",
     permission: "fondogeneral" as keyof UserPermissions,
+  },
+  {
+    id: "planimetria",
+    name: "Planimetría",
+    icon: LayoutGrid,
+    description: "Consulta y gestión de zonas, categorías y productos mínimos",
+    permission: "planimetria" as keyof UserPermissions,
   },
   {
     id: "timingcontrol",
@@ -375,9 +383,10 @@ export default function HomeMenu({ currentUser }: HomeMenuProps) {
   // the auto-sync `useEffect` that depend on it (React Compiler is not enabled).
   const resolvedPermissions: UserPermissions | null = useMemo(() => {
     if (!currentUser) return null;
-    return currentUser.permissions
-      ? currentUser.permissions
-      : getDefaultPermissions(currentUser.role || "user");
+    return normalizeUserPermissions(
+      currentUser.permissions,
+      currentUser.role || "user",
+    );
   }, [currentUser]);
 
   const hasAnyFondoAccountAccess = useMemo(
@@ -1637,6 +1646,11 @@ export default function HomeMenu({ currentUser }: HomeMenuProps) {
     if (typeof window !== "undefined") {
       if (id === "verificarInventario") {
         window.location.href = "/#verificarinventario";
+        return;
+      }
+
+      if (id === "planimetria") {
+        window.location.href = "/planimetria";
         return;
       }
 

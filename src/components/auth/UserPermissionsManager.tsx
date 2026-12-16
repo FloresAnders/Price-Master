@@ -32,6 +32,7 @@ const PERMISSION_LABELS = {
   empleados: "Empleados",
   calculohorasprecios: "Calculo horas precios",
   supplierorders: "Órdenes Proveedor",
+  planimetria: "Planimetría",
   reportessinpe: "Reportes SINPE",
   mantenimiento: "Mantenimiento",
   fondogeneral: "Fondo General",
@@ -64,6 +65,7 @@ const PERMISSION_DESCRIPTIONS = {
   empleados: "Acceso a la sección de Empleados",
   calculohorasprecios: "Cálculo de horas y precios (planilla)",
   supplierorders: "Gestión de órdenes de proveedores",
+  planimetria: "Consulta del catálogo de zonas, categorías y productos mínimos",
   reportessinpe: "Tarjeta y módulo de reportes SINPE",
   mantenimiento: "Acceso al panel de administración",
   fondogeneral:

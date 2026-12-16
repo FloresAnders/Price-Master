@@ -39,6 +39,7 @@ import {
   NotebookPen,
   ReceiptText,
   Fingerprint,
+  LayoutGrid,
 } from "lucide-react";
 import { CustomIcon } from "@/icons/icons";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -57,7 +58,7 @@ import { useAuth } from "../../hooks/useAuth";
 import { SolicitudesService } from "@/services/solicitudes";
 //import { ThemeToggle } from "./ThemeToggle";
 import { safeLocalStorage, safeWindow } from "../../utils/client";
-import { getDefaultPermissions } from "../../utils/permissions";
+import { normalizeUserPermissions } from "../../utils/permissions";
 import FloatingSessionTimer from "../session/FloatingSessionTimer";
 import EditProfileModal from "../edicionPerfil/EditProfileModal";
 import { getLayoutPref, setLayoutPref } from "@/services/layoutPrefsDb";
@@ -110,6 +111,7 @@ function clampNumber(value: number, min: number, max: number): number {
 }
 
 export type ActiveTab =
+  | "planimetria"
   | "scanner"
   | "calculator"
   | "converter"
@@ -965,6 +967,13 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
   const allTabs = useMemo(
     () => [
     {
+      id: "planimetria" as ActiveTab,
+      name: "Planimetría",
+      icon: LayoutGrid,
+      description: "Zonas, categorías y productos mínimos",
+      permission: "planimetria" as keyof UserPermissions,
+    },
+    {
       id: "fondogeneral" as ActiveTab,
       name: "Fondo General",
       icon: Landmark,
@@ -1105,7 +1114,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
   // stable (getDefaultPermissions returns a fresh object otherwise), which keeps
   // `visibleTabs` memoized as well.
   const userPermissions = useMemo(
-    () => user?.permissions || getDefaultPermissions(user?.role || "user"),
+    () => normalizeUserPermissions(user?.permissions, user?.role || "user"),
     [user],
   );
   const canManageFondoGeneral = Boolean(userPermissions.fondogeneral);
@@ -1213,6 +1222,12 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
 
   const handleTabClick = (tabId: ActiveTab) => {
     if (!isClient) return;
+
+    if (tabId === "planimetria") {
+      onTabChange?.("planimetria");
+      safeWindow.location.href("/planimetria");
+      return;
+    }
 
     const resolvedTabId = tabId === "recetas" ? "agregarproducto" : tabId;
     const hashId =

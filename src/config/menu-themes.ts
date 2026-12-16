@@ -64,6 +64,13 @@ export const MENU_CARD_THEMES: Record<
     ring: "border-sky-400/25",
     arrow: "text-sky-100",
   },
+  planimetria: {
+    glow: "from-cyan-500/15 via-transparent to-transparent",
+    iconBg: "bg-cyan-500/20",
+    iconText: "text-cyan-100",
+    ring: "border-cyan-400/25",
+    arrow: "text-cyan-100",
+  },
   timingcontrol: {
     glow: "from-cyan-500/15 via-transparent to-transparent",
     iconBg: "bg-cyan-500/20",

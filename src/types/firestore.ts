@@ -213,6 +213,7 @@ export interface UserPermissions {
   calculohorasprecios: boolean; // Calculo horas precios - Cálculo de horas y precios/planilla
   empleados: boolean; // Empleados - Información (próximamente)
   supplierorders: boolean; // Órdenes Proveedor - Gestión de órdenes de proveedores
+  planimetria: boolean; // Planimetría - Consulta del catálogo mínimo
   reportessinpe?: boolean; // Reportes SINPE - Acceso a tarjeta y módulo
   mantenimiento: boolean; // Mantenimiento - Nueva sección de mantenimiento
   fondogeneral?: boolean; // Fondo General - Acceso a administración del fondo general

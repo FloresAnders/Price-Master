@@ -40,6 +40,7 @@ export function buildFirebaseCustomTokenClaims(
       tiempos: permissions.tiempos === true,
       registroTiempos: permissions.registroTiempos === true,
       deudasInternas: permissions.deudasInternas === true,
+      planimetria: permissions.planimetria === true,
     },
     anotaciones: permissions.anotaciones === true,
     tiempos: permissions.tiempos === true,

@@ -100,6 +100,7 @@ function buildFirebaseAuthClaimsKey(user: User | null): string {
       tiempos: permissions.tiempos === true,
       registroTiempos: permissions.registroTiempos === true,
       deudasInternas: permissions.deudasInternas === true,
+      planimetria: permissions.planimetria === true,
     },
   });
 }
