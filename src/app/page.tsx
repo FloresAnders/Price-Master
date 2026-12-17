@@ -170,6 +170,10 @@ const VerificarInventarioPage = dynamic(
   () => import("@/app/verificarInventario/VerificarInventarioPage"),
   { ssr: false },
 );
+const PlanimetriaClient = dynamic(
+  () => import("@/app/planimetria/PlanimetriaClient"),
+  { ssr: false },
+);
 // These two are rendered only on specific tabs (Tiempos Tucán / admin test area),
 // so they follow the same lazy pattern as every other tab component above instead
 // of being pulled into the initial bundle of the landing route.
@@ -186,6 +190,7 @@ const Pruebas = dynamic(() => import("@/components/xpruebas/Pruebas"), {
 
 // 1) Ampliamos ActiveTab para incluir "cashcounter", "controlhorario", "supplierorders", "edit", "scanhistory", "solicitud", "agregarproveedor", "reportes"
 type ActiveTab =
+  | "planimetria"
   | "scanner"
   | "calculator"
   | "converter"
@@ -478,6 +483,8 @@ export default function HomePage() {
             {/* Contenido de las pestañas */}
             <div className="space-y-8">
               {/* SCANNER */}
+              {activeTab === "planimetria" && <PlanimetriaClient />}
+
               {activeTab === "scanner" && (
                 <>
                   <div className="max-w-7xl mx-auto bg-[var(--card-bg)] rounded-lg shadow p-6">

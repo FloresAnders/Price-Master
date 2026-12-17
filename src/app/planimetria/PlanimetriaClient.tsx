@@ -17,6 +17,7 @@ import {
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { useAuth } from "@/hooks/useAuth";
+import useToast from "@/hooks/useToast";
 import { normalizeUserPermissions } from "@/utils/permissions";
 import {
   DEFAULT_PLANIMETRIA_ZONE_COLOR,
@@ -153,6 +154,7 @@ function ManagementActions({
 
 export default function PlanimetriaClient() {
   const { user, firebaseAuthReady } = useAuth();
+  const { showToast } = useToast();
   const [level, setLevel] = useState<Level>("zones");
   const [zones, setZones] = useState<PlanimetriaZone[]>([]);
   const [categories, setCategories] = useState<PlanimetriaCategory[]>([]);
@@ -744,6 +746,7 @@ export default function PlanimetriaClient() {
     }
     setBusyId(item.id);
     setError("");
+    setOrderStatus("");
     try {
       if (kind === "zone") {
         await reorderPlanimetriaZones({
@@ -770,7 +773,7 @@ export default function PlanimetriaClient() {
           actor,
         });
       }
-      setOrderStatus(`${item.nombre} cambió de posición.`);
+      showToast(`${item.nombre} cambió de posición.`, "success");
     } catch (moveError) {
       setError(messageFromError(moveError, "No se pudo cambiar el orden."));
     } finally {
@@ -851,36 +854,6 @@ export default function PlanimetriaClient() {
         </ol>
       </nav>
 
-      {isSuperAdmin && (
-        <div className="mb-6 max-w-xl rounded-2xl border border-slate-700 bg-[#0d1117] p-4">
-          <label
-            htmlFor="planimetria-admin"
-            className="block text-sm font-semibold text-slate-200"
-          >
-            Admin principal
-          </label>
-          <select
-            id="planimetria-admin"
-            value={selectedAdminId}
-            onChange={(event) => setSelectedAdminId(event.target.value)}
-            disabled={loadingAdmins || principalAdmins.length === 0}
-            className="mt-2 min-h-12 w-full rounded-xl border border-slate-600 bg-slate-950 px-4 text-base text-white outline-none focus-visible:border-cyan-400 focus-visible:ring-2 focus-visible:ring-cyan-400/25 disabled:opacity-50"
-          >
-            {loadingAdmins ? (
-              <option value="">Cargando admins…</option>
-            ) : principalAdmins.length === 0 ? (
-              <option value="">Sin admins disponibles</option>
-            ) : (
-              principalAdmins.map((admin) => (
-                <option key={admin.id} value={admin.id}>
-                  {admin.name}
-                </option>
-              ))
-            )}
-          </select>
-        </div>
-      )}
-
       <header className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           {level !== "zones" && (
@@ -902,21 +875,52 @@ export default function PlanimetriaClient() {
             {description}
           </p>
         </div>
-        {canManage && (
-          <button
-            type="button"
-            onClick={openCreate}
-            disabled={!canCreate}
-            className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus aria-hidden="true" className="h-5 w-5" />
-            {level === "zones"
-              ? "Nueva zona"
-              : level === "categories"
-                ? "Nueva categoría"
-                : "Nuevo producto"}
-          </button>
-        )}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          {isSuperAdmin && (
+            <div className="min-w-0 sm:w-64">
+              <label
+                htmlFor="planimetria-admin"
+                className="block text-sm font-semibold text-slate-200"
+              >
+                Admin principal
+              </label>
+              <select
+                id="planimetria-admin"
+                value={selectedAdminId}
+                onChange={(event) => setSelectedAdminId(event.target.value)}
+                disabled={loadingAdmins || principalAdmins.length === 0}
+                className="mt-2 min-h-12 w-full rounded-xl border border-slate-600 bg-slate-950 px-4 text-base text-white outline-none focus-visible:border-cyan-400 focus-visible:ring-2 focus-visible:ring-cyan-400/25 disabled:opacity-50"
+              >
+                {loadingAdmins ? (
+                  <option value="">Cargando admins…</option>
+                ) : principalAdmins.length === 0 ? (
+                  <option value="">Sin admins disponibles</option>
+                ) : (
+                  principalAdmins.map((admin) => (
+                    <option key={admin.id} value={admin.id}>
+                      {admin.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          )}
+          {canManage && (
+            <button
+              type="button"
+              onClick={openCreate}
+              disabled={!canCreate}
+              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus aria-hidden="true" className="h-5 w-5" />
+              {level === "zones"
+                ? "Nueva zona"
+                : level === "categories"
+                  ? "Nueva categoría"
+                  : "Nuevo producto"}
+            </button>
+          )}
+        </div>
       </header>
 
       <search className="mb-6 block">

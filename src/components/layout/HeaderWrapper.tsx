@@ -28,11 +28,6 @@ export default function HeaderWrapper() {
         return;
       }
 
-      if (pathname === "/planimetria") {
-        setActiveTab("planimetria");
-        return;
-      }
-
       // Check hash for hash-based navigation
       const hash = window.location.hash.replace("#", "") as ActiveTab;
       const validTabs = [

@@ -593,7 +593,7 @@ export default function ConfigurationModal({
                       </div>
                       <div className="text-sm text-slate-400">
                         {enableHomeMenuSortMobile
-                          ? "Arrastra para reordenar las tarjetas del Home"
+                          ? "Arrastra para reordenar las tarjetas del Home y los accesos rápidos del lateral izquierdo"
                           : "Desactivado para evitar toques accidentales"}
                       </div>
                     </div>

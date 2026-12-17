@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   TouchSensor,
   closestCenter,
@@ -19,6 +20,7 @@ import {
   SortableContext,
   arrayMove,
   rectSortingStrategy,
+  sortableKeyboardCoordinates,
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -767,6 +769,9 @@ export default function HomeMenu({ currentUser }: HomeMenuProps) {
       activationConstraint: {
         distance: 50,
       },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     }),
     useSensor(TouchSensor, {
       activationConstraint: {
@@ -1650,7 +1655,7 @@ export default function HomeMenu({ currentUser }: HomeMenuProps) {
       }
 
       if (id === "planimetria") {
-        window.location.href = "/planimetria";
+        window.location.href = "/#planimetria";
         return;
       }
 

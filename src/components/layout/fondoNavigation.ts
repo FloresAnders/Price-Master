@@ -21,6 +21,7 @@ export const FONDO_SECTION_HASHES = [
 ] as const;
 
 export const HOME_TAB_IDS = [
+  "planimetria",
   "scanner",
   "calculator",
   "converter",

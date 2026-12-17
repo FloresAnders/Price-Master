@@ -40,9 +40,26 @@ import {
   ReceiptText,
   Fingerprint,
   LayoutGrid,
+  GripVertical,
 } from "lucide-react";
 import { CustomIcon } from "@/icons/icons";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   collection,
   query as fbQuery,
@@ -146,6 +163,111 @@ interface HeaderProps {
   onTabChange?: (tab: ActiveTab | null) => void;
 }
 
+type SidebarTab = {
+  id: ActiveTab;
+  name: string;
+  icon: React.ComponentType<{ className?: string }>;
+  description: string;
+};
+
+function SortableSidebarTab({
+  tab,
+  isActive,
+  isExpanded,
+  reorderEnabled,
+  lastDragEndAt,
+  onClick,
+}: {
+  tab: SidebarTab;
+  isActive: boolean;
+  isExpanded: boolean;
+  reorderEnabled: boolean;
+  lastDragEndAt: number;
+  onClick: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setActivatorNodeRef,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: tab.id, disabled: !reorderEnabled });
+  const TabIcon = tab.icon;
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={`group flex items-stretch rounded-xl ${isDragging ? "z-10 opacity-90 shadow-lg" : ""}`}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          if (isDragging || Date.now() - lastDragEndAt < 250) return;
+          onClick();
+        }}
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl py-3 text-left transition-colors ${
+          reorderEnabled
+            ? isExpanded
+              ? "gap-2 px-2"
+              : "gap-1 px-1"
+            : "gap-3 px-3"
+        } ${
+          isActive
+            ? "bg-[var(--hover-bg)] text-[var(--foreground)]"
+            : "text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
+        }`}
+        title={tab.description}
+      >
+        <div
+          className={`flex flex-shrink-0 items-center justify-center ${
+            isExpanded
+              ? "h-9 w-9"
+              : reorderEnabled
+                ? "h-5 w-5"
+                : "h-9 w-9"
+          }`}
+        >
+          <TabIcon className="w-4 h-4" />
+        </div>
+
+        <div
+          className={`min-w-0 flex-1 ${isExpanded ? "block" : "hidden"}`}
+        >
+          <div className="truncate text-sm font-medium">{tab.name}</div>
+          <div className="truncate text-xs text-[var(--muted-foreground)]">
+            {tab.description}
+          </div>
+        </div>
+
+        {isExpanded && (
+          <ChevronDown className="h-4 w-4 flex-shrink-0 -rotate-90 opacity-60" />
+        )}
+      </button>
+      {reorderEnabled && (
+        <button
+          ref={setActivatorNodeRef}
+          type="button"
+          aria-label={`Reordenar ${tab.name}`}
+          title={`Arrastra para reordenar ${tab.name}`}
+          className={`flex flex-shrink-0 touch-none select-none items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] active:cursor-grabbing ${
+            isExpanded ? "w-8" : "w-5"
+          }`}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical aria-hidden="true" className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function Header({ activeTab, onTabChange }: HeaderProps) {
   const { logout, user } = useAuth();
   const timeMasterLogoSource = useTimeMasterLogoSource();
@@ -215,6 +337,15 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       );
     },
   );
+  const sidebarOrderStorageKey = useMemo(() => {
+    const userKey = String(user?.id || user?.email || "").trim();
+    return userKey ? `timemaster:quick-access-order:${userKey}` : null;
+  }, [user?.email, user?.id]);
+  const [sidebarOrderState, setSidebarOrderState] = useState<{
+    storageKey: string | null;
+    ids: string[];
+  }>({ storageKey: null, ids: [] });
+  const [lastSidebarDragEndAt, setLastSidebarDragEndAt] = useState(0);
   const [homeMenuColumns, setHomeMenuColumns] = useState(() => {
     const saved = Number(safeLocalStorage.getItem("home-menu-columns"));
     return Number.isInteger(saved) && saved >= 0 && saved <= 10 ? saved : 0;
@@ -441,6 +572,29 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       );
     }
   }, [enableHomeMenuSortMobile]);
+
+  useEffect(() => {
+    const raw = sidebarOrderStorageKey
+      ? safeLocalStorage.getItem(sidebarOrderStorageKey)
+      : null;
+    if (!raw) {
+      setSidebarOrderState({ storageKey: sidebarOrderStorageKey, ids: [] });
+      return;
+    }
+
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      setSidebarOrderState({
+        storageKey: sidebarOrderStorageKey,
+        ids: Array.isArray(parsed)
+          ? parsed.filter((id): id is string => typeof id === "string")
+          : [],
+      });
+    } catch (error) {
+      console.error("Error loading quick access order:", error);
+      setSidebarOrderState({ storageKey: sidebarOrderStorageKey, ids: [] });
+    }
+  }, [sidebarOrderStorageKey]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -1162,6 +1316,34 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       userPermissions,
     ],
   );
+  const savedSidebarOrder = useMemo(
+    () =>
+      sidebarOrderState.storageKey === sidebarOrderStorageKey
+        ? sidebarOrderState.ids
+        : [],
+    [sidebarOrderState, sidebarOrderStorageKey],
+  );
+  const orderedVisibleTabs = useMemo(() => {
+    const visibleIds = visibleTabs.map((tab) => tab.id);
+    const visibleIdSet = new Set<string>(visibleIds);
+    const savedIds = savedSidebarOrder.filter(
+      (id): id is ActiveTab => visibleIdSet.has(id),
+    );
+    const missingTabs = visibleTabs.filter(
+      (tab) => !savedIds.includes(tab.id),
+    );
+    const orderedIds = [...savedIds, ...missingTabs.map((tab) => tab.id)];
+    const tabsById = new Map(visibleTabs.map((tab) => [tab.id, tab] as const));
+    return orderedIds
+      .map((id) => tabsById.get(id))
+      .filter((tab): tab is (typeof visibleTabs)[number] => Boolean(tab));
+  }, [savedSidebarOrder, visibleTabs]);
+  const sidebarSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
 
   const isHomeRoute = pathname === "/";
   const canShowFondoActions = Boolean(
@@ -1222,12 +1404,6 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
 
   const handleTabClick = (tabId: ActiveTab) => {
     if (!isClient) return;
-
-    if (tabId === "planimetria") {
-      onTabChange?.("planimetria");
-      safeWindow.location.href("/planimetria");
-      return;
-    }
 
     const resolvedTabId = tabId === "recetas" ? "agregarproducto" : tabId;
     const hashId =
@@ -1782,7 +1958,7 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
             {/* Main tabs - only show when NOT in fondo sections */}
             {!isFondoSection && !isRecetasSection && (
               <div className="grid grid-cols-2 gap-2">
-                {visibleTabs.map((tab) => {
+                {orderedVisibleTabs.map((tab) => {
                   const IconComponent = tab.icon;
                   return (
                     <button
@@ -2401,43 +2577,70 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
 
           <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
             <div className="space-y-1">
-              {visibleTabs.map((tab) => {
-                const TabIcon = tab.icon;
-                const isActive = activeTab === tab.id;
+              <DndContext
+                sensors={sidebarSensors}
+                collisionDetection={closestCenter}
+                onDragEnd={({ active, over }) => {
+                  setLastSidebarDragEndAt(Date.now());
+                  if (!over || active.id === over.id) return;
 
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => handleTabClick(tab.id)}
-                    className={`group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${
-                      isActive
-                        ? "bg-[var(--hover-bg)] text-[var(--foreground)]"
-                        : "text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
-                    }`}
-                    title={tab.description}
-                  >
-                    <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center">
-                      <TabIcon className="w-4 h-4" />
-                    </div>
+                  const visibleIds = orderedVisibleTabs.map((tab) => tab.id);
+                  const oldIndex = visibleIds.indexOf(
+                    String(active.id) as ActiveTab,
+                  );
+                  const newIndex = visibleIds.indexOf(
+                    String(over.id) as ActiveTab,
+                  );
+                  if (oldIndex < 0 || newIndex < 0) return;
 
-                    <div
-                      className={`min-w-0 flex-1 ${isAdminSidebarExpanded ? "block" : "hidden"}`}
-                    >
-                      <div className="text-sm font-medium truncate">
-                        {tab.name}
-                      </div>
-                      <div className="text-xs text-[var(--muted-foreground)] truncate">
-                        {tab.description}
-                      </div>
-                    </div>
+                  const reorderedVisibleIds = arrayMove(
+                    visibleIds,
+                    oldIndex,
+                    newIndex,
+                  );
+                  const visibleIdSet = new Set<string>(visibleIds);
+                  const completeOrder = [
+                    ...savedSidebarOrder,
+                    ...allTabs
+                      .map((tab) => tab.id)
+                      .filter((id) => !savedSidebarOrder.includes(id)),
+                  ];
+                  let reorderedIndex = 0;
+                  const nextOrder = completeOrder.map((id) =>
+                    visibleIdSet.has(id)
+                      ? reorderedVisibleIds[reorderedIndex++]
+                      : id,
+                  );
 
-                    {isAdminSidebarExpanded && (
-                      <ChevronDown className="w-4 h-4 flex-shrink-0 -rotate-90 opacity-60" />
-                    )}
-                  </button>
-                );
-              })}
+                  setSidebarOrderState({
+                    storageKey: sidebarOrderStorageKey,
+                    ids: nextOrder,
+                  });
+                  if (sidebarOrderStorageKey) {
+                    safeLocalStorage.setItem(
+                      sidebarOrderStorageKey,
+                      JSON.stringify(nextOrder),
+                    );
+                  }
+                }}
+              >
+                <SortableContext
+                  items={orderedVisibleTabs.map((tab) => tab.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  {orderedVisibleTabs.map((tab) => (
+                    <SortableSidebarTab
+                      key={tab.id}
+                      tab={tab}
+                      isActive={activeTab === tab.id}
+                      isExpanded={isAdminSidebarExpanded}
+                      reorderEnabled={enableHomeMenuSortMobile}
+                      lastDragEndAt={lastSidebarDragEndAt}
+                      onClick={() => handleTabClick(tab.id)}
+                    />
+                  ))}
+                </SortableContext>
+              </DndContext>
 
               {isAdminSidebarExpanded && (
                 <button
