@@ -1,0 +1,29 @@
+.zoneCard {
+  background: var(--zone-color, #0891b2);
+  border-color: rgb(255 255 255 / 28%);
+  color: var(--zone-text-fallback, #ffffff);
+}
+
+.zoneIcon {
+  background: rgb(15 23 42 / 18%);
+  color: inherit;
+}
+
+@supports (color: contrast-color(red)) {
+  .zoneCard {
+    color: contrast-color(var(--zone-color, #0891b2));
+  }
+}
+
+@media (forced-colors: active) {
+  .zoneCard {
+    background: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .zoneIcon {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+}

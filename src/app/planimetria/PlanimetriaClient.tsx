@@ -14,14 +14,17 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { useAuth } from "@/hooks/useAuth";
 import { normalizeUserPermissions } from "@/utils/permissions";
 import {
+  DEFAULT_PLANIMETRIA_ZONE_COLOR,
   assertEmptyPlanimetriaParent,
   canManagePlanimetria,
+  getPlanimetriaContrastText,
   planimetriaSearchKey,
+  resolvePlanimetriaAdminId,
   type PlanimetriaActor,
   type PlanimetriaCategory,
   type PlanimetriaDirection,
@@ -31,6 +34,7 @@ import {
 import {
   createPlanimetriaCategory,
   createPlanimetriaProduct,
+  createPlanimetriaProducts,
   createPlanimetriaZone,
   deletePlanimetriaCategory,
   deletePlanimetriaProduct,
@@ -45,17 +49,18 @@ import {
   updatePlanimetriaProduct,
   updatePlanimetriaZone,
 } from "@/services/planimetria";
+import { UsersService } from "@/services/users";
+import type { User } from "@/types/firestore";
 import {
   DeleteDialog,
   EntityDialog,
 } from "@/features/planimetria/EntityDialog";
+import styles from "./Planimetria.module.css";
 
 type Level = "zones" | "categories" | "products";
 type EntityKind = "zone" | "category" | "product";
 type PlanimetriaEntity =
-  | PlanimetriaZone
-  | PlanimetriaCategory
-  | PlanimetriaProduct;
+  PlanimetriaZone | PlanimetriaCategory | PlanimetriaProduct;
 
 type EntityTarget = {
   kind: EntityKind;
@@ -152,7 +157,9 @@ export default function PlanimetriaClient() {
   const [zones, setZones] = useState<PlanimetriaZone[]>([]);
   const [categories, setCategories] = useState<PlanimetriaCategory[]>([]);
   const [products, setProducts] = useState<PlanimetriaProduct[]>([]);
-  const [selectedZone, setSelectedZone] = useState<PlanimetriaZone | null>(null);
+  const [selectedZone, setSelectedZone] = useState<PlanimetriaZone | null>(
+    null,
+  );
   const [selectedCategory, setSelectedCategory] =
     useState<PlanimetriaCategory | null>(null);
   const [loadingByLevel, setLoadingByLevel] = useState<Record<Level, boolean>>({
@@ -160,7 +167,9 @@ export default function PlanimetriaClient() {
     categories: false,
     products: false,
   });
-  const [loadErrors, setLoadErrors] = useState<Partial<Record<Level, string>>>({});
+  const [loadErrors, setLoadErrors] = useState<Partial<Record<Level, string>>>(
+    {},
+  );
   const [loadedCategoriesFor, setLoadedCategoriesFor] = useState("");
   const [retryVersion, setRetryVersion] = useState(0);
   const [authError, setAuthError] = useState("");
@@ -172,29 +181,121 @@ export default function PlanimetriaClient() {
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [orderStatus, setOrderStatus] = useState("");
+  const [principalAdmins, setPrincipalAdmins] = useState<User[]>([]);
+  const [selectedAdminId, setSelectedAdminId] = useState("");
+  const [adminDirectoryError, setAdminDirectoryError] = useState("");
+  const [loadingAdmins, setLoadingAdmins] = useState(false);
   const selectedZoneId = selectedZone?.id ?? "";
   const selectedCategoryId = selectedCategory?.id ?? "";
   const loading = loadingByLevel[level];
   const activeLoadError = loadErrors[level] ?? "";
 
   const canManage = canManagePlanimetria(user?.role);
+  const isSuperAdmin = user?.role === "superadmin";
   const hasAccess = useMemo(
     () =>
       normalizeUserPermissions(user?.permissions, user?.role || "user")
         .planimetria,
     [user?.permissions, user?.role],
   );
+  const actor: PlanimetriaActor = useMemo(
+    () => ({
+      id: user?.id,
+      role: user?.role,
+      ownerId: user?.ownerId,
+      eliminate: user?.eliminate,
+    }),
+    [user?.eliminate, user?.id, user?.ownerId, user?.role],
+  );
+  const catalogAdminId = useMemo(() => {
+    try {
+      return resolvePlanimetriaAdminId(actor, selectedAdminId);
+    } catch {
+      return "";
+    }
+  }, [actor, selectedAdminId]);
   const canCreate =
     hasAccess &&
     canManage &&
     firebaseAuthReady &&
+    Boolean(catalogAdminId) &&
     !loading &&
     !activeLoadError &&
-    !authError;
-  const actor: PlanimetriaActor = useMemo(
-    () => ({ id: user?.id, role: user?.role }),
-    [user?.id, user?.role],
-  );
+    !authError &&
+    !adminDirectoryError;
+
+  useEffect(() => {
+    if (!hasAccess || !isSuperAdmin || !user) {
+      setPrincipalAdmins([]);
+      setSelectedAdminId("");
+      setAdminDirectoryError("");
+      setLoadingAdmins(false);
+      return;
+    }
+
+    let active = true;
+    setLoadingAdmins(true);
+    setAdminDirectoryError("");
+    void UsersService.findUsersByRole(user, "admin")
+      .then((admins) => {
+        if (!active) return;
+        const principals = admins
+          .filter(
+            (admin) =>
+              admin.role === "admin" &&
+              admin.eliminate !== true &&
+              admin.isActive !== false &&
+              Boolean(admin.id),
+          )
+          .sort((left, right) => left.name.localeCompare(right.name, "es"));
+        setPrincipalAdmins(principals);
+        setSelectedAdminId((current) =>
+          principals.some((admin) => admin.id === current)
+            ? current
+            : principals[0]?.id || "",
+        );
+        if (principals.length === 0) {
+          setAdminDirectoryError(
+            "No hay admins principales activos disponibles.",
+          );
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setPrincipalAdmins([]);
+        setSelectedAdminId("");
+        setAdminDirectoryError("No se pudieron cargar los admins principales.");
+      })
+      .finally(() => {
+        if (active) setLoadingAdmins(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hasAccess, isSuperAdmin, user]);
+
+  useEffect(() => {
+    setLevel("zones");
+    setZones([]);
+    setCategories([]);
+    setProducts([]);
+    setSelectedZone(null);
+    setSelectedCategory(null);
+    setLoadedCategoriesFor("");
+    setSearch("");
+    setError("");
+    setDialogError("");
+    setOrderStatus("");
+    setLoadErrors({});
+    setEntityTarget(null);
+    setDeleteTarget(null);
+    setLoadingByLevel({
+      zones: Boolean(catalogAdminId),
+      categories: false,
+      products: false,
+    });
+  }, [catalogAdminId]);
 
   useEffect(() => {
     if (!hasAccess) return;
@@ -213,15 +314,16 @@ export default function PlanimetriaClient() {
   }, [firebaseAuthReady, hasAccess]);
 
   useEffect(() => {
-    if (!hasAccess || !firebaseAuthReady) return;
+    if (!hasAccess || !firebaseAuthReady || !catalogAdminId) return;
     setLoadingByLevel((current) => ({ ...current, zones: true }));
     setLoadErrors((current) => ({ ...current, zones: "" }));
     return subscribePlanimetriaZones(
+      catalogAdminId,
       (nextZones) => {
         setZones(nextZones);
         setSelectedZone((current) =>
           current
-            ? nextZones.find((zone) => zone.id === current.id) ?? current
+            ? (nextZones.find((zone) => zone.id === current.id) ?? current)
             : null,
         );
         setLoadingByLevel((current) => ({ ...current, zones: false }));
@@ -235,12 +337,13 @@ export default function PlanimetriaClient() {
         setLoadingByLevel((current) => ({ ...current, zones: false }));
       },
     );
-  }, [firebaseAuthReady, hasAccess, retryVersion]);
+  }, [catalogAdminId, firebaseAuthReady, hasAccess, retryVersion]);
 
   useEffect(() => {
     if (
       !hasAccess ||
       !firebaseAuthReady ||
+      !catalogAdminId ||
       level === "zones" ||
       !selectedZoneId
     ) {
@@ -249,14 +352,15 @@ export default function PlanimetriaClient() {
     setLoadingByLevel((current) => ({ ...current, categories: true }));
     setLoadErrors((current) => ({ ...current, categories: "" }));
     return subscribePlanimetriaCategories(
+      catalogAdminId,
       selectedZoneId,
       (nextCategories) => {
         setCategories(nextCategories);
         setLoadedCategoriesFor(selectedZoneId);
         setSelectedCategory((current) =>
           current
-            ? nextCategories.find((category) => category.id === current.id) ??
-              current
+            ? (nextCategories.find((category) => category.id === current.id) ??
+              current)
             : null,
         );
         setLoadingByLevel((current) => ({ ...current, categories: false }));
@@ -271,12 +375,20 @@ export default function PlanimetriaClient() {
         setLoadingByLevel((current) => ({ ...current, categories: false }));
       },
     );
-  }, [firebaseAuthReady, hasAccess, level, retryVersion, selectedZoneId]);
+  }, [
+    catalogAdminId,
+    firebaseAuthReady,
+    hasAccess,
+    level,
+    retryVersion,
+    selectedZoneId,
+  ]);
 
   useEffect(() => {
     if (
       !firebaseAuthReady ||
       !hasAccess ||
+      !catalogAdminId ||
       level !== "products" ||
       !selectedZoneId ||
       !selectedCategoryId
@@ -286,6 +398,7 @@ export default function PlanimetriaClient() {
     setLoadingByLevel((current) => ({ ...current, products: true }));
     setLoadErrors((current) => ({ ...current, products: "" }));
     return subscribePlanimetriaProducts(
+      catalogAdminId,
       selectedZoneId,
       selectedCategoryId,
       (nextProducts) => {
@@ -304,6 +417,7 @@ export default function PlanimetriaClient() {
   }, [
     firebaseAuthReady,
     hasAccess,
+    catalogAdminId,
     level,
     retryVersion,
     selectedCategoryId,
@@ -427,7 +541,11 @@ export default function PlanimetriaClient() {
   const openCreate = () => {
     if (!canCreate) return;
     const kind: EntityKind =
-      level === "zones" ? "zone" : level === "categories" ? "category" : "product";
+      level === "zones"
+        ? "zone"
+        : level === "categories"
+          ? "category"
+          : "product";
     setDialogError("");
     setEntityTarget({ kind, mode: "create" });
   };
@@ -447,28 +565,33 @@ export default function PlanimetriaClient() {
     setEntityTarget({ kind, mode: "edit", item });
   };
 
-  const saveEntity = async (name: string) => {
-    if (!entityTarget) return;
+  const saveEntity = async (name: string, color?: string) => {
+    if (!entityTarget || !catalogAdminId) return;
     setSaving(true);
     setDialogError("");
     try {
       if (entityTarget.kind === "zone") {
         if (entityTarget.mode === "create") {
           await createPlanimetriaZone({
+            adminId: catalogAdminId,
             nombre: name,
+            color: color || DEFAULT_PLANIMETRIA_ZONE_COLOR,
             orden: nextOrder(zones),
             actor,
           });
         } else {
           await updatePlanimetriaZone({
+            adminId: catalogAdminId,
             zone: entityTarget.item as PlanimetriaZone,
             nombre: name,
+            color: color || (entityTarget.item as PlanimetriaZone).color,
             actor,
           });
         }
       } else if (entityTarget.kind === "category" && selectedZone) {
         if (entityTarget.mode === "create") {
           await createPlanimetriaCategory({
+            adminId: catalogAdminId,
             zoneId: selectedZone.id,
             nombre: name,
             orden: nextOrder(categories),
@@ -476,6 +599,7 @@ export default function PlanimetriaClient() {
           });
         } else {
           await updatePlanimetriaCategory({
+            adminId: catalogAdminId,
             category: entityTarget.item as PlanimetriaCategory,
             nombre: name,
             actor,
@@ -488,6 +612,7 @@ export default function PlanimetriaClient() {
       ) {
         if (entityTarget.mode === "create") {
           await createPlanimetriaProduct({
+            adminId: catalogAdminId,
             zoneId: selectedZone.id,
             categoryId: selectedCategory.id,
             nombre: name,
@@ -496,6 +621,7 @@ export default function PlanimetriaClient() {
           });
         } else {
           await updatePlanimetriaProduct({
+            adminId: catalogAdminId,
             product: entityTarget.item as PlanimetriaProduct,
             nombre: name,
             actor,
@@ -504,7 +630,45 @@ export default function PlanimetriaClient() {
       }
       setEntityTarget(null);
     } catch (saveError) {
-      setDialogError(messageFromError(saveError, "No se pudo guardar el registro."));
+      setDialogError(
+        messageFromError(saveError, "No se pudo guardar el registro."),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveProductList = async (
+    names: string[],
+    meta: { duplicateCount: number; blankCount: number },
+  ) => {
+    if (!catalogAdminId || !selectedZone || !selectedCategory) return;
+    setSaving(true);
+    setDialogError("");
+    try {
+      const result = await createPlanimetriaProducts({
+        adminId: catalogAdminId,
+        zoneId: selectedZone.id,
+        categoryId: selectedCategory.id,
+        nombres: names,
+        ordenInicial: nextOrder(products),
+        actor,
+      });
+      const omitted = meta.duplicateCount + result.duplicateNames.length;
+      setOrderStatus(
+        `${result.createdCount} producto${result.createdCount === 1 ? "" : "s"} agregado${result.createdCount === 1 ? "" : "s"}.` +
+          (omitted > 0
+            ? ` ${omitted} duplicado${omitted === 1 ? "" : "s"} omitido${omitted === 1 ? "" : "s"}.`
+            : ""),
+      );
+      setEntityTarget(null);
+    } catch (saveError) {
+      setDialogError(
+        messageFromError(
+          saveError,
+          "No se pudo guardar la lista de productos.",
+        ),
+      );
     } finally {
       setSaving(false);
     }
@@ -528,27 +692,32 @@ export default function PlanimetriaClient() {
       setDialogError("");
       setDeleteTarget({ kind, item });
     } catch (deleteError) {
-      setError(messageFromError(deleteError, "No se puede eliminar el registro."));
+      setError(
+        messageFromError(deleteError, "No se puede eliminar el registro."),
+      );
     }
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !catalogAdminId) return;
     setSaving(true);
     setDialogError("");
     try {
       if (deleteTarget.kind === "zone") {
         await deletePlanimetriaZone({
+          adminId: catalogAdminId,
           zone: deleteTarget.item as PlanimetriaZone,
           actor,
         });
       } else if (deleteTarget.kind === "category") {
         await deletePlanimetriaCategory({
+          adminId: catalogAdminId,
           category: deleteTarget.item as PlanimetriaCategory,
           actor,
         });
       } else {
         await deletePlanimetriaProduct({
+          adminId: catalogAdminId,
           product: deleteTarget.item as PlanimetriaProduct,
           actor,
         });
@@ -568,6 +737,7 @@ export default function PlanimetriaClient() {
     item: PlanimetriaEntity,
     direction: PlanimetriaDirection,
   ) => {
+    if (!catalogAdminId) return;
     if (searchKey) {
       setError("Limpie la búsqueda antes de cambiar el orden.");
       return;
@@ -577,6 +747,7 @@ export default function PlanimetriaClient() {
     try {
       if (kind === "zone") {
         await reorderPlanimetriaZones({
+          adminId: catalogAdminId,
           zones,
           itemId: item.id,
           direction,
@@ -584,6 +755,7 @@ export default function PlanimetriaClient() {
         });
       } else if (kind === "category") {
         await reorderPlanimetriaCategories({
+          adminId: catalogAdminId,
           categories,
           itemId: item.id,
           direction,
@@ -591,6 +763,7 @@ export default function PlanimetriaClient() {
         });
       } else {
         await reorderPlanimetriaProducts({
+          adminId: catalogAdminId,
           products,
           itemId: item.id,
           direction,
@@ -625,7 +798,10 @@ export default function PlanimetriaClient() {
         <ol className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-400">
           <li>
             {level === "zones" ? (
-              <span aria-current="page" className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]">
+              <span
+                aria-current="page"
+                className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]"
+              >
                 Planimetría
               </span>
             ) : (
@@ -643,7 +819,10 @@ export default function PlanimetriaClient() {
               <li aria-hidden="true">/</li>
               <li>
                 {level === "categories" ? (
-                  <span aria-current="page" className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]">
+                  <span
+                    aria-current="page"
+                    className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]"
+                  >
                     {selectedZone.nombre}
                   </span>
                 ) : (
@@ -661,7 +840,10 @@ export default function PlanimetriaClient() {
           {selectedCategory && level === "products" && (
             <>
               <li aria-hidden="true">/</li>
-              <li aria-current="page" className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]">
+              <li
+                aria-current="page"
+                className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]"
+              >
                 {selectedCategory.nombre}
               </li>
             </>
@@ -669,12 +851,44 @@ export default function PlanimetriaClient() {
         </ol>
       </nav>
 
+      {isSuperAdmin && (
+        <div className="mb-6 max-w-xl rounded-2xl border border-slate-700 bg-[#0d1117] p-4">
+          <label
+            htmlFor="planimetria-admin"
+            className="block text-sm font-semibold text-slate-200"
+          >
+            Admin principal
+          </label>
+          <select
+            id="planimetria-admin"
+            value={selectedAdminId}
+            onChange={(event) => setSelectedAdminId(event.target.value)}
+            disabled={loadingAdmins || principalAdmins.length === 0}
+            className="mt-2 min-h-12 w-full rounded-xl border border-slate-600 bg-slate-950 px-4 text-base text-white outline-none focus-visible:border-cyan-400 focus-visible:ring-2 focus-visible:ring-cyan-400/25 disabled:opacity-50"
+          >
+            {loadingAdmins ? (
+              <option value="">Cargando admins…</option>
+            ) : principalAdmins.length === 0 ? (
+              <option value="">Sin admins disponibles</option>
+            ) : (
+              principalAdmins.map((admin) => (
+                <option key={admin.id} value={admin.id}>
+                  {admin.name}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+      )}
+
       <header className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           {level !== "zones" && (
             <button
               type="button"
-              onClick={level === "products" ? () => goToCategories() : goToZones}
+              onClick={
+                level === "products" ? () => goToCategories() : goToZones
+              }
               className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-700 px-3 text-sm text-slate-300 transition hover:border-cyan-400/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
             >
               <ArrowLeft aria-hidden="true" className="h-4 w-4" />
@@ -728,12 +942,14 @@ export default function PlanimetriaClient() {
         </div>
       </search>
 
-      {(authError || activeLoadError || error) && (
+      {(adminDirectoryError || authError || activeLoadError || error) && (
         <div
           role="alert"
           className="mb-6 flex flex-col gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 sm:flex-row sm:items-center sm:justify-between"
         >
-          <span>{authError || activeLoadError || error}</span>
+          <span>
+            {adminDirectoryError || authError || activeLoadError || error}
+          </span>
           {(authError || activeLoadError) && (
             <button
               type="button"
@@ -746,12 +962,20 @@ export default function PlanimetriaClient() {
         </div>
       )}
 
-      <p role="status" className="sr-only">
-        {orderStatus}
-      </p>
+      {orderStatus && (
+        <p
+          role="status"
+          className="mb-6 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100"
+        >
+          {orderStatus}
+        </p>
+      )}
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Cargando contenido">
+        <div
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          aria-label="Cargando contenido"
+        >
           {[0, 1, 2].map((item) => (
             <div
               key={item}
@@ -761,14 +985,24 @@ export default function PlanimetriaClient() {
         </div>
       ) : authError || activeLoadError ? null : filteredItems.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-slate-700 bg-[#0d1117] px-6 py-14 text-center">
-          <LayoutGrid aria-hidden="true" className="mx-auto h-10 w-10 text-slate-600" />
+          <LayoutGrid
+            aria-hidden="true"
+            className="mx-auto h-10 w-10 text-slate-600"
+          />
           <h2 className="mt-4 text-lg font-semibold text-white">{emptyText}</h2>
           {canManage && !searchKey && (
             <p className="mt-2 text-sm text-slate-400">{emptyAdminText}</p>
           )}
         </div>
       ) : level === "products" ? (
-        <ol className="space-y-3" role="list">
+        <ol
+          className={
+            canManage
+              ? "space-y-3"
+              : "grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]"
+          }
+          role="list"
+        >
           {(filteredItems as PlanimetriaProduct[]).map((product) => {
             const index = products.findIndex((item) => item.id === product.id);
             return (
@@ -782,7 +1016,9 @@ export default function PlanimetriaClient() {
                       <h2 className="break-words text-base font-semibold text-white">
                         {product.nombre}
                       </h2>
-                      <p className="mt-1 text-sm text-slate-400">Producto mínimo</p>
+                      <p className="mt-1 text-sm text-slate-400">
+                        Producto mínimo
+                      </p>
                     </div>
                   </div>
                   {canManage && (
@@ -807,17 +1043,24 @@ export default function PlanimetriaClient() {
           })}
         </ol>
       ) : (
-        <ul
-          role="list"
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        >
+        <ul role="list" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {level === "zones"
             ? (filteredItems as PlanimetriaZone[]).map((zone) => {
                 const index = zones.findIndex((item) => item.id === zone.id);
                 const navigable = canManage || zone.categoryCount > 0;
                 return (
                   <li key={zone.id}>
-                    <article className="flex h-full min-h-52 flex-col rounded-3xl border border-cyan-400/20 bg-[#0d1117] p-5 shadow-xl shadow-black/15">
+                    <article
+                      className={`${styles.zoneCard} flex h-full min-h-52 flex-col rounded-3xl border p-5 shadow-xl shadow-black/15`}
+                      style={
+                        {
+                          "--zone-color": zone.color,
+                          "--zone-text-fallback": getPlanimetriaContrastText(
+                            zone.color,
+                          ),
+                        } as CSSProperties
+                      }
+                    >
                       {navigable ? (
                         <button
                           type="button"
@@ -825,20 +1068,22 @@ export default function PlanimetriaClient() {
                           className="group flex flex-1 flex-col text-left focus-visible:rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-300"
                         >
                           <span className="flex w-full items-start justify-between gap-3">
-                            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-200">
+                            <span
+                              className={`${styles.zoneIcon} inline-flex h-12 w-12 items-center justify-center rounded-2xl`}
+                            >
                               <Folder aria-hidden="true" className="h-6 w-6" />
                             </span>
                             {zone.categoryCount > 0 && (
                               <ArrowRight
                                 aria-hidden="true"
-                                className="h-5 w-5 text-cyan-300 transition group-hover:translate-x-1"
+                                className="h-5 w-5 transition group-hover:translate-x-1"
                               />
                             )}
                           </span>
-                          <h2 className="mt-5 break-words text-lg font-semibold text-white">
+                          <h2 className="mt-5 break-words text-lg font-semibold">
                             {zone.nombre}
                           </h2>
-                          <p className="mt-2 text-sm text-slate-400">
+                          <p className="mt-2 text-sm opacity-80">
                             {zone.categoryCount === 0
                               ? "Sin categorías"
                               : `${zone.categoryCount} ${zone.categoryCount === 1 ? "categoría" : "categorías"}`}
@@ -846,13 +1091,17 @@ export default function PlanimetriaClient() {
                         </button>
                       ) : (
                         <div className="flex flex-1 flex-col">
-                          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-200">
+                          <span
+                            className={`${styles.zoneIcon} inline-flex h-12 w-12 items-center justify-center rounded-2xl`}
+                          >
                             <Folder aria-hidden="true" className="h-6 w-6" />
                           </span>
-                          <h2 className="mt-5 break-words text-lg font-semibold text-white">
+                          <h2 className="mt-5 break-words text-lg font-semibold">
                             {zone.nombre}
                           </h2>
-                          <p className="mt-2 text-sm text-slate-400">Sin categorías</p>
+                          <p className="mt-2 text-sm opacity-80">
+                            Sin categorías
+                          </p>
                         </div>
                       )}
                       {canManage && (
@@ -889,7 +1138,10 @@ export default function PlanimetriaClient() {
                       >
                         <span className="flex w-full items-start justify-between gap-3">
                           <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-200">
-                            <LayoutGrid aria-hidden="true" className="h-6 w-6" />
+                            <LayoutGrid
+                              aria-hidden="true"
+                              className="h-6 w-6"
+                            />
                           </span>
                           <ArrowRight
                             aria-hidden="true"
@@ -933,12 +1185,22 @@ export default function PlanimetriaClient() {
         mode={entityTarget?.mode || "create"}
         entityLabel={entityLabels[entityTarget?.kind || "zone"]}
         initialName={entityTarget?.item?.nombre || ""}
+        initialColor={
+          entityTarget?.kind === "zone"
+            ? (entityTarget.item as PlanimetriaZone | undefined)?.color ||
+              DEFAULT_PLANIMETRIA_ZONE_COLOR
+            : undefined
+        }
+        allowBulk={
+          entityTarget?.kind === "product" && entityTarget.mode === "create"
+        }
         saving={saving}
         error={dialogError}
         onRequestClose={() => {
           if (!saving) setEntityTarget(null);
         }}
         onSave={saveEntity}
+        onSaveMany={saveProductList}
       />
       <DeleteDialog
         open={Boolean(deleteTarget)}

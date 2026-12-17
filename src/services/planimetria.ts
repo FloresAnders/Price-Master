@@ -18,6 +18,7 @@ import { db } from "@/config/firebase";
 import {
   assertCanManagePlanimetria,
   assertEmptyPlanimetriaParent,
+  normalizePlanimetriaColor,
   normalizePlanimetriaName,
   planimetriaNameIndexId,
   planimetriaNameKey,
@@ -29,61 +30,49 @@ import {
 
 type SnapshotErrorHandler = (error: FirestoreError) => void;
 
-const ZONES_COLLECTION = "planimetriaZones";
-const ZONE_NAMES_COLLECTION = "planimetriaZoneNames";
+const CATALOGS_COLLECTION = "planimetriaCatalogs";
 
-const zoneCollection = () => collection(db, ZONES_COLLECTION);
-const zoneRef = (zoneId: string) => doc(db, ZONES_COLLECTION, zoneId);
-const zoneNameRef = (nameIndexId: string) =>
-  doc(db, ZONE_NAMES_COLLECTION, nameIndexId);
-const categoryCollection = (zoneId: string) =>
-  collection(db, ZONES_COLLECTION, zoneId, "categories");
-const categoryRef = (zoneId: string, categoryId: string) =>
-  doc(db, ZONES_COLLECTION, zoneId, "categories", categoryId);
-const categoryNameRef = (zoneId: string, nameIndexId: string) =>
-  doc(
-    db,
-    ZONES_COLLECTION,
-    zoneId,
-    "categoryNames",
-    nameIndexId,
-  );
-const productCollection = (zoneId: string, categoryId: string) =>
-  collection(
-    db,
-    ZONES_COLLECTION,
-    zoneId,
-    "categories",
-    categoryId,
-    "products",
-  );
-const productRef = (zoneId: string, categoryId: string, productId: string) =>
-  doc(
-    db,
-    ZONES_COLLECTION,
-    zoneId,
-    "categories",
-    categoryId,
-    "products",
-    productId,
-  );
+const catalogRef = (adminId: string) => doc(db, CATALOGS_COLLECTION, adminId);
+const zoneCollection = (adminId: string) =>
+  collection(catalogRef(adminId), "zones");
+const zoneRef = (adminId: string, zoneId: string) =>
+  doc(catalogRef(adminId), "zones", zoneId);
+const zoneNameRef = (adminId: string, nameIndexId: string) =>
+  doc(catalogRef(adminId), "zoneNames", nameIndexId);
+const categoryCollection = (adminId: string, zoneId: string) =>
+  collection(zoneRef(adminId, zoneId), "categories");
+const categoryRef = (adminId: string, zoneId: string, categoryId: string) =>
+  doc(zoneRef(adminId, zoneId), "categories", categoryId);
+const categoryNameRef = (
+  adminId: string,
+  zoneId: string,
+  nameIndexId: string,
+) => doc(zoneRef(adminId, zoneId), "categoryNames", nameIndexId);
+const productCollection = (
+  adminId: string,
+  zoneId: string,
+  categoryId: string,
+) => collection(categoryRef(adminId, zoneId, categoryId), "products");
+const productRef = (
+  adminId: string,
+  zoneId: string,
+  categoryId: string,
+  productId: string,
+) => doc(categoryRef(adminId, zoneId, categoryId), "products", productId);
 const productNameRef = (
+  adminId: string,
   zoneId: string,
   categoryId: string,
   nameIndexId: string,
-) =>
-  doc(
-    db,
-    ZONES_COLLECTION,
-    zoneId,
-    "categories",
-    categoryId,
-    "productNames",
-    nameIndexId,
-  );
+) => doc(categoryRef(adminId, zoneId, categoryId), "productNames", nameIndexId);
 
-function toZone(snapshot: QueryDocumentSnapshot<DocumentData>): PlanimetriaZone {
-  return { id: snapshot.id, ...(snapshot.data() as Omit<PlanimetriaZone, "id">) };
+function toZone(
+  snapshot: QueryDocumentSnapshot<DocumentData>,
+): PlanimetriaZone {
+  return {
+    id: snapshot.id,
+    ...(snapshot.data() as Omit<PlanimetriaZone, "id">),
+  };
 }
 
 function toCategory(
@@ -188,11 +177,12 @@ function basePayload(input: {
 }
 
 export function subscribePlanimetriaZones(
+  adminId: string,
   onNext: (zones: PlanimetriaZone[]) => void,
   onError?: SnapshotErrorHandler,
 ): Unsubscribe {
   return onSnapshot(
-    query(zoneCollection(), orderBy("orden", "asc")),
+    query(zoneCollection(adminId), orderBy("orden", "asc")),
     (snapshot) =>
       onNext(snapshot.docs.map(toZone).sort(comparePlanimetriaOrder)),
     onError,
@@ -200,12 +190,13 @@ export function subscribePlanimetriaZones(
 }
 
 export function subscribePlanimetriaCategories(
+  adminId: string,
   zoneId: string,
   onNext: (categories: PlanimetriaCategory[]) => void,
   onError?: SnapshotErrorHandler,
 ): Unsubscribe {
   return onSnapshot(
-    query(categoryCollection(zoneId), orderBy("orden", "asc")),
+    query(categoryCollection(adminId, zoneId), orderBy("orden", "asc")),
     (snapshot) =>
       onNext(snapshot.docs.map(toCategory).sort(comparePlanimetriaOrder)),
     onError,
@@ -213,13 +204,17 @@ export function subscribePlanimetriaCategories(
 }
 
 export function subscribePlanimetriaProducts(
+  adminId: string,
   zoneId: string,
   categoryId: string,
   onNext: (products: PlanimetriaProduct[]) => void,
   onError?: SnapshotErrorHandler,
 ): Unsubscribe {
   return onSnapshot(
-    query(productCollection(zoneId, categoryId), orderBy("orden", "asc")),
+    query(
+      productCollection(adminId, zoneId, categoryId),
+      orderBy("orden", "asc"),
+    ),
     (snapshot) =>
       onNext(snapshot.docs.map(toProduct).sort(comparePlanimetriaOrder)),
     onError,
@@ -227,25 +222,31 @@ export function subscribePlanimetriaProducts(
 }
 
 export async function createPlanimetriaZone(input: {
+  adminId: string;
   nombre: string;
+  color: string;
   orden?: number;
   actor: PlanimetriaActor;
 }): Promise<string> {
   const actorId = assertCanManagePlanimetria(input.actor);
-  const newRef = doc(zoneCollection());
+  const newRef = doc(zoneCollection(input.adminId));
   const payload = basePayload({
     nombre: input.nombre,
     orden: input.orden ?? 1000,
     orderTieBreaker: newRef.id,
     actorId,
   });
-  const nameRef = zoneNameRef(payload.nameIndexId);
+  const nameRef = zoneNameRef(input.adminId, payload.nameIndexId);
 
   await runTransaction(db, async (transaction) => {
     if ((await transaction.get(nameRef)).exists()) {
       throw new Error(duplicateMessage("zona"));
     }
-    transaction.set(newRef, { ...payload, categoryCount: 0 });
+    transaction.set(newRef, {
+      ...payload,
+      color: normalizePlanimetriaColor(input.color),
+      categoryCount: 0,
+    });
     transaction.set(
       nameRef,
       indexPayload(newRef.id, payload.nombreClave, actorId),
@@ -255,33 +256,33 @@ export async function createPlanimetriaZone(input: {
 }
 
 export async function updatePlanimetriaZone(input: {
+  adminId: string;
   zone: PlanimetriaZone;
   nombre: string;
+  color: string;
   actor: PlanimetriaActor;
 }): Promise<void> {
   const actorId = assertCanManagePlanimetria(input.actor);
   const nombre = normalizePlanimetriaName(input.nombre);
   const nombreClave = planimetriaNameKey(nombre);
   const nameIndexId = planimetriaNameIndexId(nombreClave);
-  const currentRef = zoneRef(input.zone.id);
+  const color = normalizePlanimetriaColor(input.color);
+  const currentRef = zoneRef(input.adminId, input.zone.id);
 
   await runTransaction(db, async (transaction) => {
     const currentSnapshot = await transaction.get(currentRef);
     assertLiveEntity(currentSnapshot.exists(), "zona");
     const current = currentSnapshot.data() as PlanimetriaZone;
     assertFreshEntity(current, input.zone, "zona");
-    const currentIndexRef = zoneNameRef(current.nameIndexId);
+    const currentIndexRef = zoneNameRef(input.adminId, current.nameIndexId);
     const currentIndex = await transaction.get(currentIndexRef);
     assertIndexOwner(currentIndex.data(), input.zone.id);
 
     let nextIndexRef: ReturnType<typeof zoneNameRef> | null = null;
     if (nameIndexId !== current.nameIndexId) {
-      nextIndexRef = zoneNameRef(nameIndexId);
+      nextIndexRef = zoneNameRef(input.adminId, nameIndexId);
       const nextIndex = await transaction.get(nextIndexRef);
-      if (
-        nextIndex.exists() &&
-        nextIndex.data()?.entityId !== input.zone.id
-      ) {
+      if (nextIndex.exists() && nextIndex.data()?.entityId !== input.zone.id) {
         throw new Error(duplicateMessage("zona"));
       }
     }
@@ -297,6 +298,7 @@ export async function updatePlanimetriaZone(input: {
       nombre,
       nombreClave,
       nameIndexId,
+      color,
       updatedAt: serverTimestamp(),
       updatedBy: actorId,
     });
@@ -304,18 +306,19 @@ export async function updatePlanimetriaZone(input: {
 }
 
 export async function deletePlanimetriaZone(input: {
+  adminId: string;
   zone: PlanimetriaZone;
   actor: PlanimetriaActor;
 }): Promise<void> {
   assertCanManagePlanimetria(input.actor);
   await runTransaction(db, async (transaction) => {
-    const currentRef = zoneRef(input.zone.id);
+    const currentRef = zoneRef(input.adminId, input.zone.id);
     const currentSnapshot = await transaction.get(currentRef);
     assertLiveEntity(currentSnapshot.exists(), "zona");
     const current = currentSnapshot.data() as PlanimetriaZone;
     assertFreshEntity(current, input.zone, "zona");
     assertEmptyPlanimetriaParent(current.categoryCount, "zona");
-    const currentIndexRef = zoneNameRef(current.nameIndexId);
+    const currentIndexRef = zoneNameRef(input.adminId, current.nameIndexId);
     const currentIndex = await transaction.get(currentIndexRef);
     assertIndexOwner(currentIndex.data(), input.zone.id);
     transaction.delete(currentRef);
@@ -324,21 +327,26 @@ export async function deletePlanimetriaZone(input: {
 }
 
 export async function createPlanimetriaCategory(input: {
+  adminId: string;
   zoneId: string;
   nombre: string;
   orden?: number;
   actor: PlanimetriaActor;
 }): Promise<string> {
   const actorId = assertCanManagePlanimetria(input.actor);
-  const parentRef = zoneRef(input.zoneId);
-  const newRef = doc(categoryCollection(input.zoneId));
+  const parentRef = zoneRef(input.adminId, input.zoneId);
+  const newRef = doc(categoryCollection(input.adminId, input.zoneId));
   const payload = basePayload({
     nombre: input.nombre,
     orden: input.orden ?? 1000,
     orderTieBreaker: newRef.id,
     actorId,
   });
-  const nameRef = categoryNameRef(input.zoneId, payload.nameIndexId);
+  const nameRef = categoryNameRef(
+    input.adminId,
+    input.zoneId,
+    payload.nameIndexId,
+  );
 
   await runTransaction(db, async (transaction) => {
     if (!(await transaction.get(parentRef)).exists()) {
@@ -368,6 +376,7 @@ export async function createPlanimetriaCategory(input: {
 }
 
 export async function updatePlanimetriaCategory(input: {
+  adminId: string;
   category: PlanimetriaCategory;
   nombre: string;
   actor: PlanimetriaActor;
@@ -376,7 +385,11 @@ export async function updatePlanimetriaCategory(input: {
   const nombre = normalizePlanimetriaName(input.nombre);
   const nombreClave = planimetriaNameKey(nombre);
   const nameIndexId = planimetriaNameIndexId(nombreClave);
-  const currentRef = categoryRef(input.category.zoneId, input.category.id);
+  const currentRef = categoryRef(
+    input.adminId,
+    input.category.zoneId,
+    input.category.id,
+  );
 
   await runTransaction(db, async (transaction) => {
     const currentSnapshot = await transaction.get(currentRef);
@@ -384,6 +397,7 @@ export async function updatePlanimetriaCategory(input: {
     const current = currentSnapshot.data() as PlanimetriaCategory;
     assertFreshEntity(current, input.category, "categoría");
     const currentIndexRef = categoryNameRef(
+      input.adminId,
       input.category.zoneId,
       current.nameIndexId,
     );
@@ -392,7 +406,11 @@ export async function updatePlanimetriaCategory(input: {
 
     let nextIndexRef: ReturnType<typeof categoryNameRef> | null = null;
     if (nameIndexId !== current.nameIndexId) {
-      nextIndexRef = categoryNameRef(input.category.zoneId, nameIndexId);
+      nextIndexRef = categoryNameRef(
+        input.adminId,
+        input.category.zoneId,
+        nameIndexId,
+      );
       const nextIndex = await transaction.get(nextIndexRef);
       if (
         nextIndex.exists() &&
@@ -420,18 +438,24 @@ export async function updatePlanimetriaCategory(input: {
 }
 
 export async function deletePlanimetriaCategory(input: {
+  adminId: string;
   category: PlanimetriaCategory;
   actor: PlanimetriaActor;
 }): Promise<void> {
   const actorId = assertCanManagePlanimetria(input.actor);
   await runTransaction(db, async (transaction) => {
-    const currentRef = categoryRef(input.category.zoneId, input.category.id);
+    const currentRef = categoryRef(
+      input.adminId,
+      input.category.zoneId,
+      input.category.id,
+    );
     const currentSnapshot = await transaction.get(currentRef);
     assertLiveEntity(currentSnapshot.exists(), "categoría");
     const current = currentSnapshot.data() as PlanimetriaCategory;
     assertFreshEntity(current, input.category, "categoría");
     assertEmptyPlanimetriaParent(current.productCount, "categoría");
     const currentIndexRef = categoryNameRef(
+      input.adminId,
       input.category.zoneId,
       current.nameIndexId,
     );
@@ -439,7 +463,7 @@ export async function deletePlanimetriaCategory(input: {
     assertIndexOwner(currentIndex.data(), input.category.id);
     transaction.delete(currentRef);
     transaction.delete(currentIndexRef);
-    transaction.update(zoneRef(input.category.zoneId), {
+    transaction.update(zoneRef(input.adminId, input.category.zoneId), {
       categoryCount: increment(-1),
       categoryMutationId: input.category.id,
       categoryMutationType: "delete",
@@ -450,6 +474,7 @@ export async function deletePlanimetriaCategory(input: {
 }
 
 export async function createPlanimetriaProduct(input: {
+  adminId: string;
   zoneId: string;
   categoryId: string;
   nombre: string;
@@ -457,8 +482,10 @@ export async function createPlanimetriaProduct(input: {
   actor: PlanimetriaActor;
 }): Promise<string> {
   const actorId = assertCanManagePlanimetria(input.actor);
-  const parentRef = categoryRef(input.zoneId, input.categoryId);
-  const newRef = doc(productCollection(input.zoneId, input.categoryId));
+  const parentRef = categoryRef(input.adminId, input.zoneId, input.categoryId);
+  const newRef = doc(
+    productCollection(input.adminId, input.zoneId, input.categoryId),
+  );
   const payload = basePayload({
     nombre: input.nombre,
     orden: input.orden ?? 1000,
@@ -466,6 +493,7 @@ export async function createPlanimetriaProduct(input: {
     actorId,
   });
   const nameRef = productNameRef(
+    input.adminId,
     input.zoneId,
     input.categoryId,
     payload.nameIndexId,
@@ -498,7 +526,45 @@ export async function createPlanimetriaProduct(input: {
   return newRef.id;
 }
 
+export async function createPlanimetriaProducts(input: {
+  adminId: string;
+  zoneId: string;
+  categoryId: string;
+  nombres: string[];
+  ordenInicial: number;
+  actor: PlanimetriaActor;
+}): Promise<{ createdCount: number; duplicateNames: string[] }> {
+  let createdCount = 0;
+  const duplicateNames: string[] = [];
+
+  for (const [index, nombre] of input.nombres.entries()) {
+    try {
+      await createPlanimetriaProduct({
+        adminId: input.adminId,
+        zoneId: input.zoneId,
+        categoryId: input.categoryId,
+        nombre,
+        orden: input.ordenInicial + index * 1000,
+        actor: input.actor,
+      });
+      createdCount += 1;
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === duplicateMessage("producto")
+      ) {
+        duplicateNames.push(nombre);
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  return { createdCount, duplicateNames };
+}
+
 export async function updatePlanimetriaProduct(input: {
+  adminId: string;
   product: PlanimetriaProduct;
   nombre: string;
   actor: PlanimetriaActor;
@@ -508,7 +574,12 @@ export async function updatePlanimetriaProduct(input: {
   const nombreClave = planimetriaNameKey(nombre);
   const nameIndexId = planimetriaNameIndexId(nombreClave);
   const { zoneId, categoryId } = input.product;
-  const currentRef = productRef(zoneId, categoryId, input.product.id);
+  const currentRef = productRef(
+    input.adminId,
+    zoneId,
+    categoryId,
+    input.product.id,
+  );
 
   await runTransaction(db, async (transaction) => {
     const currentSnapshot = await transaction.get(currentRef);
@@ -516,6 +587,7 @@ export async function updatePlanimetriaProduct(input: {
     const current = currentSnapshot.data() as PlanimetriaProduct;
     assertFreshEntity(current, input.product, "producto");
     const currentIndexRef = productNameRef(
+      input.adminId,
       zoneId,
       categoryId,
       current.nameIndexId,
@@ -525,7 +597,12 @@ export async function updatePlanimetriaProduct(input: {
 
     let nextIndexRef: ReturnType<typeof productNameRef> | null = null;
     if (nameIndexId !== current.nameIndexId) {
-      nextIndexRef = productNameRef(zoneId, categoryId, nameIndexId);
+      nextIndexRef = productNameRef(
+        input.adminId,
+        zoneId,
+        categoryId,
+        nameIndexId,
+      );
       const nextIndex = await transaction.get(nextIndexRef);
       if (
         nextIndex.exists() &&
@@ -553,18 +630,25 @@ export async function updatePlanimetriaProduct(input: {
 }
 
 export async function deletePlanimetriaProduct(input: {
+  adminId: string;
   product: PlanimetriaProduct;
   actor: PlanimetriaActor;
 }): Promise<void> {
   const actorId = assertCanManagePlanimetria(input.actor);
   const { zoneId, categoryId } = input.product;
   await runTransaction(db, async (transaction) => {
-    const currentRef = productRef(zoneId, categoryId, input.product.id);
+    const currentRef = productRef(
+      input.adminId,
+      zoneId,
+      categoryId,
+      input.product.id,
+    );
     const currentSnapshot = await transaction.get(currentRef);
     assertLiveEntity(currentSnapshot.exists(), "producto");
     const current = currentSnapshot.data() as PlanimetriaProduct;
     assertFreshEntity(current, input.product, "producto");
     const currentIndexRef = productNameRef(
+      input.adminId,
       zoneId,
       categoryId,
       current.nameIndexId,
@@ -573,7 +657,7 @@ export async function deletePlanimetriaProduct(input: {
     assertIndexOwner(currentIndex.data(), input.product.id);
     transaction.delete(currentRef);
     transaction.delete(currentIndexRef);
-    transaction.update(categoryRef(zoneId, categoryId), {
+    transaction.update(categoryRef(input.adminId, zoneId, categoryId), {
       productCount: increment(-1),
       productMutationId: input.product.id,
       productMutationType: "delete",
@@ -597,11 +681,7 @@ async function persistNeighborSwap(
   const actorId = assertCanManagePlanimetria(actor);
   const currentIndex = items.findIndex((item) => item.id === itemId);
   const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
-  if (
-    currentIndex < 0 ||
-    targetIndex < 0 ||
-    targetIndex >= items.length
-  ) {
+  if (currentIndex < 0 || targetIndex < 0 || targetIndex >= items.length) {
     return;
   }
 
@@ -621,6 +701,7 @@ async function persistNeighborSwap(
 }
 
 export function reorderPlanimetriaZones(input: {
+  adminId: string;
   zones: PlanimetriaZone[];
   itemId: string;
   direction: "up" | "down";
@@ -631,7 +712,7 @@ export function reorderPlanimetriaZones(input: {
       id: zone.id,
       orden: zone.orden,
       orderTieBreaker: zone.orderTieBreaker,
-      ref: zoneRef(zone.id),
+      ref: zoneRef(input.adminId, zone.id),
     })),
     input.itemId,
     input.direction,
@@ -640,6 +721,7 @@ export function reorderPlanimetriaZones(input: {
 }
 
 export function reorderPlanimetriaCategories(input: {
+  adminId: string;
   categories: PlanimetriaCategory[];
   itemId: string;
   direction: "up" | "down";
@@ -650,7 +732,7 @@ export function reorderPlanimetriaCategories(input: {
       id: category.id,
       orden: category.orden,
       orderTieBreaker: category.orderTieBreaker,
-      ref: categoryRef(category.zoneId, category.id),
+      ref: categoryRef(input.adminId, category.zoneId, category.id),
     })),
     input.itemId,
     input.direction,
@@ -659,6 +741,7 @@ export function reorderPlanimetriaCategories(input: {
 }
 
 export function reorderPlanimetriaProducts(input: {
+  adminId: string;
   products: PlanimetriaProduct[];
   itemId: string;
   direction: "up" | "down";
@@ -669,7 +752,12 @@ export function reorderPlanimetriaProducts(input: {
       id: product.id,
       orden: product.orden,
       orderTieBreaker: product.orderTieBreaker,
-      ref: productRef(product.zoneId, product.categoryId, product.id),
+      ref: productRef(
+        input.adminId,
+        product.zoneId,
+        product.categoryId,
+        product.id,
+      ),
     })),
     input.itemId,
     input.direction,

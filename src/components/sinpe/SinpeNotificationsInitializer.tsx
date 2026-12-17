@@ -31,12 +31,17 @@ import {
   type SinpeSystemNotificationApi,
 } from "./sinpeBrowserNotifications";
 import { canReceiveSinpeNotifications } from "./sinpeNotificationPreference";
+import {
+  createSinpeRealtimeReconnectController,
+  shouldReconnectSinpeListener,
+} from "./sinpeRealtimeReconnect";
 import { showNativeSinpeNotification } from "@/lib/nativeNotifications";
 
 const STORAGE_KEY = "timemaster_seen_sinpe_events_v1";
 const REPLAY_WINDOW_MS = 2 * 60 * 1000;
 const MAX_SEEN_EVENTS = 200;
 const REALTIME_REFRESH_MS = 45 * 60 * 1000;
+const REALTIME_RETRY_DELAYS_MS = [1_000, 5_000, 15_000, 60_000] as const;
 const REALTIME_FIREBASE_APP_NAME = "sinpe-realtime";
 const PERMISSION_TOAST_ID = "sinpe-system-notification-permission";
 let persistenceReady: Promise<void> | null = null;
@@ -237,6 +242,7 @@ export default function SinpeNotificationsInitializer() {
   useEffect(() => {
     if (loading || !userId || !canReceiveNotifications) return;
     let cancelled = false;
+    let connectionAttempt = 0;
     let unsubscribers: Array<() => void> = [];
     const realtimeApp =
       getApps().find((app) => app.name === REALTIME_FIREBASE_APP_NAME) ||
@@ -248,17 +254,34 @@ export default function SinpeNotificationsInitializer() {
         : getFirestore(realtimeApp, firestoreDatabaseId);
 
     const connect = async () => {
-      const response = await fetch("/api/gmail/realtime", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      const attemptId = ++connectionAttempt;
+      let response: Response;
+      try {
+        response = await fetch("/api/gmail/realtime", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+      } catch (error) {
+        throw Object.assign(
+          new Error("SINPE realtime authorization request failed."),
+          { cause: error, retryable: true },
+        );
+      }
       const payload = (await response.json().catch(() => null)) as {
         token?: string;
         empresas?: Array<{ id?: string; name?: string }>;
       } | null;
       if (!response.ok || !payload?.token) {
-        throw new Error("SINPE realtime authorization failed.");
+        const retryable =
+          !response.ok &&
+          (response.status === 408 ||
+            response.status === 429 ||
+            response.status >= 500);
+        throw Object.assign(
+          new Error("SINPE realtime authorization failed."),
+          { retryable },
+        );
       }
       await ensureInMemoryAuth(realtimeAuth);
       await signInWithCustomToken(realtimeAuth, payload.token);
@@ -268,10 +291,13 @@ export default function SinpeNotificationsInitializer() {
       }
 
       const nextUnsubscribers: Array<() => void> = [];
+      const empresaIds = (payload.empresas || [])
+        .map((empresa) => String(empresa.id || "").trim())
+        .filter(Boolean);
+      let pendingInitialSnapshots = empresaIds.length;
       const listenFrom = Timestamp.fromMillis(Date.now() - REPLAY_WINDOW_MS);
-      for (const empresa of payload.empresas || []) {
-        const empresaId = String(empresa.id || "").trim();
-        if (!empresaId) continue;
+      for (const empresaId of empresaIds) {
+        let initialSnapshotPending = true;
         const eventsQuery = query(
           collection(realtimeDb, "sinpeEvents", empresaId, "events"),
           where("createdAt", ">=", listenFrom),
@@ -282,6 +308,16 @@ export default function SinpeNotificationsInitializer() {
           onSnapshot(
             eventsQuery,
             (snapshot) => {
+              if (
+                attemptId === connectionAttempt &&
+                initialSnapshotPending
+              ) {
+                initialSnapshotPending = false;
+                pendingInitialSnapshots -= 1;
+                if (pendingInitialSnapshots === 0) {
+                  reconnectController.markHealthy();
+                }
+              }
               for (const change of snapshot.docChanges()) {
                 if (change.type !== "added") continue;
                 const seenKey = `${empresaId}:${change.doc.id}`;
@@ -314,9 +350,18 @@ export default function SinpeNotificationsInitializer() {
                 `[sinpe-realtime] listener unavailable for company ${empresaId}`,
                 error.code,
               );
+              if (
+                attemptId === connectionAttempt &&
+                shouldReconnectSinpeListener(error.code)
+              ) {
+                reconnectController.scheduleRetry();
+              }
             },
           ),
         );
+      }
+      if (pendingInitialSnapshots === 0) {
+        reconnectController.markHealthy();
       }
       if (cancelled) {
         for (const unsubscribe of nextUnsubscribers) unsubscribe();
@@ -328,17 +373,25 @@ export default function SinpeNotificationsInitializer() {
       for (const unsubscribe of previousUnsubscribers) unsubscribe();
     };
 
-    const start = () => {
-      void connect().catch(() => {
+    const reconnectController = createSinpeRealtimeReconnectController({
+      connect,
+      retryDelaysMs: REALTIME_RETRY_DELAYS_MS,
+      setTimeoutFn: (callback, delay) => window.setTimeout(callback, delay),
+      clearTimeoutFn: (handle) => window.clearTimeout(handle as number),
+      onConnectError: () => {
         console.warn("[sinpe-realtime] company access could not be resolved");
-      });
-    };
-    start();
-    const refreshInterval = window.setInterval(start, REALTIME_REFRESH_MS);
+      },
+    });
+    void reconnectController.start();
+    const refreshInterval = window.setInterval(
+      () => void reconnectController.reconnectNow(),
+      REALTIME_REFRESH_MS,
+    );
 
     return () => {
       cancelled = true;
       window.clearInterval(refreshInterval);
+      reconnectController.stop();
       for (const unsubscribe of unsubscribers) unsubscribe();
       void signOut(realtimeAuth).catch(() => undefined);
     };

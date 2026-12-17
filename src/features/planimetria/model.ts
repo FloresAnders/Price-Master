@@ -3,7 +3,12 @@ export type PlanimetriaRole = "user" | "admin" | "superadmin";
 export type PlanimetriaActor = {
   id?: string;
   role?: PlanimetriaRole;
+  ownerId?: string;
+  eliminate?: boolean;
 };
+
+export const DEFAULT_PLANIMETRIA_ZONE_COLOR = "#0891B2";
+export const MAX_PLANIMETRIA_BULK_PRODUCTS = 100;
 
 export type PlanimetriaDirection = "up" | "down";
 
@@ -24,6 +29,7 @@ export interface PlanimetriaBaseItem extends PlanimetriaOrderedItem {
 }
 
 export interface PlanimetriaZone extends PlanimetriaBaseItem {
+  color: string;
   categoryCount: number;
   categoryMutationId?: string;
   categoryMutationType?: "create" | "delete";
@@ -48,6 +54,97 @@ export function normalizePlanimetriaName(value: string): string {
     throw new Error("El nombre no puede superar 120 caracteres.");
   }
   return normalized;
+}
+
+export function resolvePlanimetriaAdminId(
+  actor: PlanimetriaActor,
+  selectedAdminId?: string,
+): string {
+  if (actor.role === "superadmin") {
+    const selected = selectedAdminId?.trim();
+    if (!selected) {
+      throw new Error("Seleccione un admin principal para ver su Planimetría.");
+    }
+    return selected;
+  }
+
+  if (actor.role === "admin" && actor.eliminate !== true) {
+    const actorId = actor.id?.trim();
+    if (actorId) return actorId;
+  }
+
+  if (actor.role === "admin" || actor.role === "user") {
+    const ownerId = actor.ownerId?.trim();
+    if (ownerId) return ownerId;
+  }
+
+  throw new Error("No se pudo determinar el admin principal de Planimetría.");
+}
+
+export function normalizePlanimetriaColor(value: string): string {
+  const normalized = value.trim().toUpperCase();
+  if (!/^#[0-9A-F]{6}$/u.test(normalized)) {
+    throw new Error("Seleccione un color válido para la zona.");
+  }
+  return normalized;
+}
+
+function colorLuminance(color: string): number {
+  const normalized = normalizePlanimetriaColor(color);
+  const channels = [1, 3, 5].map((offset) => {
+    const component =
+      Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255;
+    return component <= 0.04045
+      ? component / 12.92
+      : ((component + 0.055) / 1.055) ** 2.4;
+  });
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+export function getPlanimetriaContrastText(
+  color: string,
+): "#0F172A" | "#FFFFFF" {
+  const background = colorLuminance(color);
+  const dark = colorLuminance("#0F172A");
+  const white = 1;
+  const darkContrast = (background + 0.05) / (dark + 0.05);
+  const whiteContrast = (white + 0.05) / (background + 0.05);
+  return darkContrast >= whiteContrast ? "#0F172A" : "#FFFFFF";
+}
+
+export function parsePlanimetriaProductNames(
+  text: string,
+  maxItems = MAX_PLANIMETRIA_BULK_PRODUCTS,
+): { names: string[]; duplicateCount: number; blankCount: number } {
+  const lines = text.split(/\r\n|\n|\r/gu);
+  const nonEmptyLines = lines.filter((line) => line.trim().length > 0);
+  if (nonEmptyLines.length > maxItems) {
+    throw new Error(
+      `Puede agregar un máximo de ${maxItems} productos por carga.`,
+    );
+  }
+
+  const names: string[] = [];
+  const seen = new Set<string>();
+  let duplicateCount = 0;
+  let blankCount = 0;
+
+  lines.forEach((line) => {
+    if (!line.trim()) {
+      blankCount += 1;
+      return;
+    }
+    const nombre = normalizePlanimetriaName(line);
+    const key = planimetriaNameKey(nombre);
+    if (seen.has(key)) {
+      duplicateCount += 1;
+      return;
+    }
+    seen.add(key);
+    names.push(nombre);
+  });
+
+  return { names, duplicateCount, blankCount };
 }
 
 export function planimetriaNameKey(value: string): string {

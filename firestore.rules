@@ -2,17 +2,16 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // ========================================================================
-    // MODELO DE PLANIMETRIA GLOBAL
+    // MODELO DE PLANIMETRIA POR ADMIN PRINCIPAL
     // ========================================================================
-    // planimetriaZones/{zoneId}: nombre, nombreClave, nameIndexId, orden, categoryCount,
-    // createdAt, updatedAt, createdBy, updatedBy.
-    // planimetriaZones/{zoneId}/categories/{categoryId}: los campos base,
+    // planimetriaCatalogs/{adminId}/zones/{zoneId}: nombre, color, orden y conteos.
+    // planimetriaCatalogs/{adminId}/zones/{zoneId}/categories/{categoryId}: los campos base,
     // zoneId y productCount.
     // .../categories/{categoryId}/products/{productId}: los campos base,
     // zoneId y categoryId.
     // Los subdocumentos categoryNames/productNames y la coleccion
-    // planimetriaZoneNames son indices de unicidad sin datos personales.
-    // Lectura: cualquier sesion de aplicacion. Escritura: admin/superadmin.
+    // zoneNames son indices de unicidad sin datos personales.
+    // Lectura: usuarios del adminId. Escritura: sus admins y superadmin.
     // ========================================================================
     // ========================================================================
     // MODELO DE ANUNCIOS DEL SISTEMA
@@ -129,6 +128,7 @@ service cloud.firestore {
           'nameIndexId',
           'orden',
           'orderTieBreaker',
+          'color',
           'categoryCount',
           'categoryMutationId',
           'categoryMutationType',
@@ -143,6 +143,7 @@ service cloud.firestore {
           'nameIndexId',
           'orden',
           'orderTieBreaker',
+          'color',
           'categoryCount',
           'createdAt',
           'updatedAt',
@@ -156,6 +157,8 @@ service cloud.firestore {
         data.orderTieBreaker is string &&
         data.orderTieBreaker.size() > 0 &&
         data.orderTieBreaker.size() <= 128 &&
+        data.color is string &&
+        data.color.matches('^#[0-9A-F]{6}$') &&
         data.categoryCount is int &&
         data.categoryCount >= 0 &&
         data.categoryCount <= 100000 &&
@@ -292,33 +295,33 @@ service cloud.firestore {
         data.updatedBy.size() <= 128;
     }
 
-    function planimetriaZoneIndexMatchesAfter(zoneId, data) {
-      let indexPath = /databases/$(database)/documents/planimetriaZoneNames/$(data.nameIndexId);
+    function planimetriaZoneIndexMatchesAfter(adminId, zoneId, data) {
+      let indexPath = /databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zoneNames/$(data.nameIndexId);
       return existsAfter(indexPath) &&
         getAfter(indexPath).data.entityId == zoneId &&
         getAfter(indexPath).data.nombreClave == data.nombreClave;
     }
 
-    function planimetriaCategoryIndexMatchesAfter(zoneId, categoryId, data) {
-      let indexPath = /databases/$(database)/documents/planimetriaZones/$(zoneId)/categoryNames/$(data.nameIndexId);
+    function planimetriaCategoryIndexMatchesAfter(adminId, zoneId, categoryId, data) {
+      let indexPath = /databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categoryNames/$(data.nameIndexId);
       return existsAfter(indexPath) &&
         getAfter(indexPath).data.entityId == categoryId &&
         getAfter(indexPath).data.nombreClave == data.nombreClave;
     }
 
-    function planimetriaProductIndexMatchesAfter(zoneId, categoryId, productId, data) {
-      let indexPath = /databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/productNames/$(data.nameIndexId);
+    function planimetriaProductIndexMatchesAfter(adminId, zoneId, categoryId, productId, data) {
+      let indexPath = /databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/productNames/$(data.nameIndexId);
       return existsAfter(indexPath) &&
         getAfter(indexPath).data.entityId == productId &&
         getAfter(indexPath).data.nombreClave == data.nombreClave;
     }
 
-    function validZoneCategoryCountMutation(zoneId) {
+    function validZoneCategoryCountMutation(adminId, zoneId) {
       let beforeId = resource.data.get('categoryMutationId', '');
       let beforeType = resource.data.get('categoryMutationType', '');
       let afterId = request.resource.data.get('categoryMutationId', '');
       let afterType = request.resource.data.get('categoryMutationType', '');
-      let childPath = /databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(afterId);
+      let childPath = /databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(afterId);
       return (
           request.resource.data.categoryCount == resource.data.categoryCount &&
           afterId == beforeId &&
@@ -336,12 +339,12 @@ service cloud.firestore {
         );
     }
 
-    function validCategoryProductCountMutation(zoneId, categoryId) {
+    function validCategoryProductCountMutation(adminId, zoneId, categoryId) {
       let beforeId = resource.data.get('productMutationId', '');
       let beforeType = resource.data.get('productMutationType', '');
       let afterId = request.resource.data.get('productMutationId', '');
       let afterType = request.resource.data.get('productMutationType', '');
-      let childPath = /databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(afterId);
+      let childPath = /databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(afterId);
       return (
           request.resource.data.productCount == resource.data.productCount &&
           afterId == beforeId &&
@@ -1002,8 +1005,33 @@ service cloud.firestore {
         request.auth.token.get('permissions', {}).get('planimetria', false) == true;
     }
 
-    function canManagePlanimetria() {
-      return isAdmin() && hasPlanimetriaPermission();
+    function canAccessPlanimetriaCatalog(adminId) {
+      return hasPlanimetriaPermission() &&
+        (
+          isSuperAdmin() ||
+          (
+            request.auth.token.role == 'admin' &&
+            (
+              (
+                request.auth.token.get('eliminate', false) != true &&
+                request.auth.uid == adminId
+              ) ||
+              (
+                request.auth.token.get('eliminate', false) == true &&
+                request.auth.token.get('ownerId', '') == adminId
+              )
+            )
+          ) ||
+          (
+            request.auth.token.role == 'user' &&
+            request.auth.token.get('ownerId', '') == adminId
+          )
+        );
+    }
+
+    function canManagePlanimetriaCatalog(adminId) {
+      return canAccessPlanimetriaCatalog(adminId) &&
+        (request.auth.token.role == 'admin' || request.auth.token.role == 'superadmin');
     }
 
     function canReadSinpeRealtime(empresaId) {
@@ -1929,33 +1957,44 @@ service cloud.firestore {
         isValidSeasonalEffects(request.resource.data);
     }
 
-    match /planimetriaZoneNames/{nameKey} {
-      allow read: if canManagePlanimetria();
-      allow create: if canManagePlanimetria() &&
+    match /planimetriaZones/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /planimetriaZoneNames/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /planimetriaCatalogs/{adminId} {
+      allow read, write: if false;
+
+      match /zoneNames/{nameKey} {
+      allow read: if canManagePlanimetriaCatalog(adminId);
+      allow create: if canManagePlanimetriaCatalog(adminId) &&
         isValidPlanimetriaNameIndex(request.resource.data) &&
         request.resource.data.updatedAt == request.time &&
         request.resource.data.updatedBy == request.auth.uid &&
-        existsAfter(/databases/$(database)/documents/planimetriaZones/$(request.resource.data.entityId)) &&
-        getAfter(/databases/$(database)/documents/planimetriaZones/$(request.resource.data.entityId)).data.nameIndexId == nameKey &&
-        getAfter(/databases/$(database)/documents/planimetriaZones/$(request.resource.data.entityId)).data.nombreClave == request.resource.data.nombreClave;
-      allow update: if canManagePlanimetria() &&
+        existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(request.resource.data.entityId)) &&
+        getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(request.resource.data.entityId)).data.nameIndexId == nameKey &&
+        getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(request.resource.data.entityId)).data.nombreClave == request.resource.data.nombreClave;
+      allow update: if canManagePlanimetriaCatalog(adminId) &&
         isValidPlanimetriaNameIndex(request.resource.data) &&
         request.resource.data.entityId == resource.data.entityId &&
         request.resource.data.nombreClave == resource.data.nombreClave &&
         request.resource.data.updatedAt == request.time &&
         request.resource.data.updatedBy == request.auth.uid &&
-        existsAfter(/databases/$(database)/documents/planimetriaZones/$(request.resource.data.entityId)) &&
-        getAfter(/databases/$(database)/documents/planimetriaZones/$(request.resource.data.entityId)).data.nameIndexId == nameKey;
-      allow delete: if canManagePlanimetria() &&
+        existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(request.resource.data.entityId)) &&
+        getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(request.resource.data.entityId)).data.nameIndexId == nameKey;
+      allow delete: if canManagePlanimetriaCatalog(adminId) &&
         (
-          !existsAfter(/databases/$(database)/documents/planimetriaZones/$(resource.data.entityId)) ||
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(resource.data.entityId)).data.nameIndexId != nameKey
+          !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(resource.data.entityId)) ||
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(resource.data.entityId)).data.nameIndexId != nameKey
         );
     }
 
-    match /planimetriaZones/{zoneId} {
-      allow read: if hasPlanimetriaPermission();
-      allow create: if canManagePlanimetria() &&
+      match /zones/{zoneId} {
+      allow read: if canAccessPlanimetriaCatalog(adminId);
+      allow create: if canManagePlanimetriaCatalog(adminId) &&
         isValidPlanimetriaZone(request.resource.data) &&
         request.resource.data.categoryCount == 0 &&
         !request.resource.data.keys().hasAny(['categoryMutationId', 'categoryMutationType']) &&
@@ -1963,51 +2002,51 @@ service cloud.firestore {
         request.resource.data.updatedAt == request.time &&
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.updatedBy == request.auth.uid &&
-        planimetriaZoneIndexMatchesAfter(zoneId, request.resource.data);
-      allow update: if canManagePlanimetria() &&
+        planimetriaZoneIndexMatchesAfter(adminId, zoneId, request.resource.data);
+      allow update: if canManagePlanimetriaCatalog(adminId) &&
         isValidPlanimetriaZone(request.resource.data) &&
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.createdBy == resource.data.createdBy &&
         request.resource.data.updatedAt == request.time &&
         request.resource.data.updatedBy == request.auth.uid &&
-        validZoneCategoryCountMutation(zoneId) &&
+        validZoneCategoryCountMutation(adminId, zoneId) &&
         (
           request.resource.data.nameIndexId == resource.data.nameIndexId ||
-          !existsAfter(/databases/$(database)/documents/planimetriaZoneNames/$(resource.data.nameIndexId))
+          !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zoneNames/$(resource.data.nameIndexId))
         ) &&
-        planimetriaZoneIndexMatchesAfter(zoneId, request.resource.data);
-      allow delete: if canManagePlanimetria() &&
+        planimetriaZoneIndexMatchesAfter(adminId, zoneId, request.resource.data);
+      allow delete: if canManagePlanimetriaCatalog(adminId) &&
         resource.data.categoryCount == 0 &&
-        !existsAfter(/databases/$(database)/documents/planimetriaZoneNames/$(resource.data.nameIndexId));
+        !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zoneNames/$(resource.data.nameIndexId));
 
       match /categoryNames/{nameKey} {
-        allow read: if canManagePlanimetria();
-        allow create: if canManagePlanimetria() &&
+        allow read: if canManagePlanimetriaCatalog(adminId);
+        allow create: if canManagePlanimetriaCatalog(adminId) &&
           isValidPlanimetriaNameIndex(request.resource.data) &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid &&
-          existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(request.resource.data.entityId)) &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(request.resource.data.entityId)).data.nameIndexId == nameKey &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(request.resource.data.entityId)).data.nombreClave == request.resource.data.nombreClave;
-        allow update: if canManagePlanimetria() &&
+          existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(request.resource.data.entityId)) &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(request.resource.data.entityId)).data.nameIndexId == nameKey &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(request.resource.data.entityId)).data.nombreClave == request.resource.data.nombreClave;
+        allow update: if canManagePlanimetriaCatalog(adminId) &&
           isValidPlanimetriaNameIndex(request.resource.data) &&
           request.resource.data.entityId == resource.data.entityId &&
           request.resource.data.nombreClave == resource.data.nombreClave &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid &&
-          existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(request.resource.data.entityId)) &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(request.resource.data.entityId)).data.nameIndexId == nameKey;
-        allow delete: if canManagePlanimetria() &&
+          existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(request.resource.data.entityId)) &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(request.resource.data.entityId)).data.nameIndexId == nameKey;
+        allow delete: if canManagePlanimetriaCatalog(adminId) &&
           (
-            !existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(resource.data.entityId)) ||
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(resource.data.entityId)).data.nameIndexId != nameKey
+            !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(resource.data.entityId)) ||
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(resource.data.entityId)).data.nameIndexId != nameKey
           );
       }
 
       match /categories/{categoryId} {
-        allow read: if hasPlanimetriaPermission();
-        allow create: if canManagePlanimetria() &&
-          exists(/databases/$(database)/documents/planimetriaZones/$(zoneId)) &&
+        allow read: if canAccessPlanimetriaCatalog(adminId);
+        allow create: if canManagePlanimetriaCatalog(adminId) &&
+          exists(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)) &&
           isValidPlanimetriaCategory(request.resource.data, zoneId) &&
           request.resource.data.productCount == 0 &&
           !request.resource.data.keys().hasAny(['productMutationId', 'productMutationType']) &&
@@ -2015,60 +2054,60 @@ service cloud.firestore {
           request.resource.data.updatedAt == request.time &&
           request.resource.data.createdBy == request.auth.uid &&
           request.resource.data.updatedBy == request.auth.uid &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryCount ==
-            get(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryCount + 1 &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryMutationId == categoryId &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryMutationType == 'create' &&
-          planimetriaCategoryIndexMatchesAfter(zoneId, categoryId, request.resource.data);
-        allow update: if canManagePlanimetria() &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryCount ==
+            get(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryCount + 1 &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryMutationId == categoryId &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryMutationType == 'create' &&
+          planimetriaCategoryIndexMatchesAfter(adminId, zoneId, categoryId, request.resource.data);
+        allow update: if canManagePlanimetriaCatalog(adminId) &&
           isValidPlanimetriaCategory(request.resource.data, zoneId) &&
           request.resource.data.zoneId == resource.data.zoneId &&
           request.resource.data.createdAt == resource.data.createdAt &&
           request.resource.data.createdBy == resource.data.createdBy &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.updatedBy == request.auth.uid &&
-          validCategoryProductCountMutation(zoneId, categoryId) &&
+          validCategoryProductCountMutation(adminId, zoneId, categoryId) &&
           (
             request.resource.data.nameIndexId == resource.data.nameIndexId ||
-            !existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categoryNames/$(resource.data.nameIndexId))
+            !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categoryNames/$(resource.data.nameIndexId))
           ) &&
-          planimetriaCategoryIndexMatchesAfter(zoneId, categoryId, request.resource.data);
-        allow delete: if canManagePlanimetria() &&
+          planimetriaCategoryIndexMatchesAfter(adminId, zoneId, categoryId, request.resource.data);
+        allow delete: if canManagePlanimetriaCatalog(adminId) &&
           resource.data.productCount == 0 &&
-          !existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categoryNames/$(resource.data.nameIndexId)) &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryCount ==
-            get(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryCount - 1 &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryMutationId == categoryId &&
-          getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)).data.categoryMutationType == 'delete';
+          !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categoryNames/$(resource.data.nameIndexId)) &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryCount ==
+            get(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryCount - 1 &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryMutationId == categoryId &&
+          getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)).data.categoryMutationType == 'delete';
 
         match /productNames/{nameKey} {
-          allow read: if canManagePlanimetria();
-          allow create: if canManagePlanimetria() &&
+          allow read: if canManagePlanimetriaCatalog(adminId);
+          allow create: if canManagePlanimetriaCatalog(adminId) &&
             isValidPlanimetriaNameIndex(request.resource.data) &&
             request.resource.data.updatedAt == request.time &&
             request.resource.data.updatedBy == request.auth.uid &&
-            existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)) &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)).data.nameIndexId == nameKey &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)).data.nombreClave == request.resource.data.nombreClave;
-          allow update: if canManagePlanimetria() &&
+            existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)) &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)).data.nameIndexId == nameKey &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)).data.nombreClave == request.resource.data.nombreClave;
+          allow update: if canManagePlanimetriaCatalog(adminId) &&
             isValidPlanimetriaNameIndex(request.resource.data) &&
             request.resource.data.entityId == resource.data.entityId &&
             request.resource.data.nombreClave == resource.data.nombreClave &&
             request.resource.data.updatedAt == request.time &&
             request.resource.data.updatedBy == request.auth.uid &&
-            existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)) &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)).data.nameIndexId == nameKey;
-          allow delete: if canManagePlanimetria() &&
+            existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)) &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(request.resource.data.entityId)).data.nameIndexId == nameKey;
+          allow delete: if canManagePlanimetriaCatalog(adminId) &&
             (
-              !existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(resource.data.entityId)) ||
-              getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/products/$(resource.data.entityId)).data.nameIndexId != nameKey
+              !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(resource.data.entityId)) ||
+              getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/products/$(resource.data.entityId)).data.nameIndexId != nameKey
             );
         }
 
         match /products/{productId} {
-          allow read: if hasPlanimetriaPermission();
-          allow create: if canManagePlanimetria() &&
-            exists(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)) &&
+          allow read: if canAccessPlanimetriaCatalog(adminId);
+          allow create: if canManagePlanimetriaCatalog(adminId) &&
+            exists(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)) &&
             isValidPlanimetriaProduct(
               request.resource.data,
               zoneId,
@@ -2078,12 +2117,12 @@ service cloud.firestore {
             request.resource.data.updatedAt == request.time &&
             request.resource.data.createdBy == request.auth.uid &&
             request.resource.data.updatedBy == request.auth.uid &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productCount ==
-              get(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productCount + 1 &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productMutationId == productId &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productMutationType == 'create' &&
-            planimetriaProductIndexMatchesAfter(zoneId, categoryId, productId, request.resource.data);
-          allow update: if canManagePlanimetria() &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productCount ==
+              get(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productCount + 1 &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productMutationId == productId &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productMutationType == 'create' &&
+            planimetriaProductIndexMatchesAfter(adminId, zoneId, categoryId, productId, request.resource.data);
+          allow update: if canManagePlanimetriaCatalog(adminId) &&
             isValidPlanimetriaProduct(
               request.resource.data,
               zoneId,
@@ -2097,17 +2136,18 @@ service cloud.firestore {
             request.resource.data.updatedBy == request.auth.uid &&
             (
               request.resource.data.nameIndexId == resource.data.nameIndexId ||
-              !existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/productNames/$(resource.data.nameIndexId))
+              !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/productNames/$(resource.data.nameIndexId))
             ) &&
-            planimetriaProductIndexMatchesAfter(zoneId, categoryId, productId, request.resource.data);
-          allow delete: if canManagePlanimetria() &&
-            !existsAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)/productNames/$(resource.data.nameIndexId)) &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productCount ==
-              get(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productCount - 1 &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productMutationId == productId &&
-            getAfter(/databases/$(database)/documents/planimetriaZones/$(zoneId)/categories/$(categoryId)).data.productMutationType == 'delete';
+            planimetriaProductIndexMatchesAfter(adminId, zoneId, categoryId, productId, request.resource.data);
+          allow delete: if canManagePlanimetriaCatalog(adminId) &&
+            !existsAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)/productNames/$(resource.data.nameIndexId)) &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productCount ==
+              get(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productCount - 1 &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productMutationId == productId &&
+            getAfter(/databases/$(database)/documents/planimetriaCatalogs/$(adminId)/zones/$(zoneId)/categories/$(categoryId)).data.productMutationType == 'delete';
         }
       }
+    }
     }
 
     // El detalle contiene movimientos financieros. Solo el servidor lo lee
@@ -2180,6 +2220,7 @@ service cloud.firestore {
         collection != 'mail' &&
         collection != 'systemAnnouncements' &&
         collection != 'publishedSystemAnnouncements' &&
+        collection != 'planimetriaCatalogs' &&
         collection != 'planimetriaZones' &&
         collection != 'planimetriaZoneNames' &&
         collection != 'reportes_movimientos' &&
