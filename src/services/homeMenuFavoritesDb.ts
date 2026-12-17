@@ -13,9 +13,10 @@ export type HomeMenuOrderRecord = {
 };
 
 const DB_NAME = "home-menu-favorites-db";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = "favorites";
 const MENU_ORDER_STORE_NAME = "menu-order";
+const SIDEBAR_ORDER_STORE_NAME = "sidebar-menu-order";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -42,6 +43,9 @@ function openOnce(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(MENU_ORDER_STORE_NAME)) {
         db.createObjectStore(MENU_ORDER_STORE_NAME, { keyPath: "userKey" });
+      }
+      if (!db.objectStoreNames.contains(SIDEBAR_ORDER_STORE_NAME)) {
+        db.createObjectStore(SIDEBAR_ORDER_STORE_NAME, { keyPath: "userKey" });
       }
     };
 
@@ -174,6 +178,43 @@ export async function setHomeMenuOrder(
   const db = await openHomeMenuFavoritesDb();
   const tx = db.transaction(MENU_ORDER_STORE_NAME, "readwrite");
   const store = tx.objectStore(MENU_ORDER_STORE_NAME);
+  store.put({
+    userKey: normalizedUserKey,
+    order: order.filter((id) => typeof id === "string"),
+    updatedAt: Date.now(),
+  });
+  await txDone(tx);
+}
+
+export async function getHomeSidebarOrder(
+  userKey: string,
+): Promise<string[]> {
+  const normalizedUserKey = normalizeUserKey(userKey);
+  if (!normalizedUserKey) return [];
+
+  const db = await openHomeMenuFavoritesDb();
+  const tx = db.transaction(SIDEBAR_ORDER_STORE_NAME, "readonly");
+  const store = tx.objectStore(SIDEBAR_ORDER_STORE_NAME);
+  const record = await requestToPromise(
+    store.get(normalizedUserKey) as IDBRequest<HomeMenuOrderRecord | undefined>,
+  );
+  await txDone(tx);
+
+  return Array.isArray(record?.order)
+    ? record.order.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+export async function setHomeSidebarOrder(
+  userKey: string,
+  order: string[],
+): Promise<void> {
+  const normalizedUserKey = normalizeUserKey(userKey);
+  if (!normalizedUserKey) return;
+
+  const db = await openHomeMenuFavoritesDb();
+  const tx = db.transaction(SIDEBAR_ORDER_STORE_NAME, "readwrite");
+  const store = tx.objectStore(SIDEBAR_ORDER_STORE_NAME);
   store.put({
     userKey: normalizedUserKey,
     order: order.filter((id) => typeof id === "string"),

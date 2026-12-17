@@ -72,6 +72,7 @@ import { db } from "@/config/firebase";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../../hooks/useAuth";
+import useToast from "@/hooks/useToast";
 import { SolicitudesService } from "@/services/solicitudes";
 //import { ThemeToggle } from "./ThemeToggle";
 import { safeLocalStorage, safeWindow } from "../../utils/client";
@@ -79,6 +80,10 @@ import { normalizeUserPermissions } from "../../utils/permissions";
 import FloatingSessionTimer from "../session/FloatingSessionTimer";
 import EditProfileModal from "../edicionPerfil/EditProfileModal";
 import { getLayoutPref, setLayoutPref } from "@/services/layoutPrefsDb";
+import {
+  getHomeSidebarOrder,
+  setHomeSidebarOrder,
+} from "@/services/homeMenuFavoritesDb";
 import { normalizeClosingTimeExtensionCompanyKey } from "@/services/closing-time-extensions";
 import { useFloatingAction } from "@/components/ui/FloatingActionsDock";
 import {
@@ -270,6 +275,7 @@ function SortableSidebarTab({
 
 export default function Header({ activeTab, onTabChange }: HeaderProps) {
   const { logout, user } = useAuth();
+  const { showToast } = useToast();
   const timeMasterLogoSource = useTimeMasterLogoSource();
   const {
     preferences: sessionListenerPreferences,
@@ -337,14 +343,14 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       );
     },
   );
-  const sidebarOrderStorageKey = useMemo(() => {
+  const sidebarOrderUserKey = useMemo(() => {
     const userKey = String(user?.id || user?.email || "").trim();
-    return userKey ? `timemaster:quick-access-order:${userKey}` : null;
+    return userKey || null;
   }, [user?.email, user?.id]);
   const [sidebarOrderState, setSidebarOrderState] = useState<{
-    storageKey: string | null;
+    userKey: string | null;
     ids: string[];
-  }>({ storageKey: null, ids: [] });
+  }>({ userKey: null, ids: [] });
   const [lastSidebarDragEndAt, setLastSidebarDragEndAt] = useState(0);
   const [homeMenuColumns, setHomeMenuColumns] = useState(() => {
     const saved = Number(safeLocalStorage.getItem("home-menu-columns"));
@@ -574,27 +580,58 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
   }, [enableHomeMenuSortMobile]);
 
   useEffect(() => {
-    const raw = sidebarOrderStorageKey
-      ? safeLocalStorage.getItem(sidebarOrderStorageKey)
-      : null;
-    if (!raw) {
-      setSidebarOrderState({ storageKey: sidebarOrderStorageKey, ids: [] });
+    if (!sidebarOrderUserKey) {
+      setSidebarOrderState({ userKey: null, ids: [] });
       return;
     }
 
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      setSidebarOrderState({
-        storageKey: sidebarOrderStorageKey,
-        ids: Array.isArray(parsed)
-          ? parsed.filter((id): id is string => typeof id === "string")
-          : [],
-      });
-    } catch (error) {
-      console.error("Error loading quick access order:", error);
-      setSidebarOrderState({ storageKey: sidebarOrderStorageKey, ids: [] });
-    }
-  }, [sidebarOrderStorageKey]);
+    let cancelled = false;
+    const loadSidebarOrder = async () => {
+      try {
+        let order = await getHomeSidebarOrder(sidebarOrderUserKey);
+        const legacyStorageKey = `timemaster:quick-access-order:${sidebarOrderUserKey}`;
+
+        if (order.length === 0) {
+          const legacyRaw = safeLocalStorage.getItem(legacyStorageKey);
+          if (legacyRaw) {
+            let parsedLegacyOrder: unknown;
+            try {
+              parsedLegacyOrder = JSON.parse(legacyRaw);
+            } catch (error) {
+              console.error("Error parsing legacy quick access order:", error);
+              safeLocalStorage.removeItem(legacyStorageKey);
+            }
+
+            if (Array.isArray(parsedLegacyOrder)) {
+              order = parsedLegacyOrder.filter(
+                (id): id is string => typeof id === "string",
+              );
+              await setHomeSidebarOrder(sidebarOrderUserKey, order);
+              safeLocalStorage.removeItem(legacyStorageKey);
+            } else if (parsedLegacyOrder !== undefined) {
+              console.error("Invalid legacy quick access order.");
+              safeLocalStorage.removeItem(legacyStorageKey);
+            }
+          }
+        }
+
+        if (!cancelled) {
+          setSidebarOrderState({ userKey: sidebarOrderUserKey, ids: order });
+        }
+      } catch (error) {
+        console.error("Error loading quick access order:", error);
+        if (!cancelled) {
+          setSidebarOrderState({ userKey: sidebarOrderUserKey, ids: [] });
+          showToast("No se pudo cargar el orden de accesos rápidos.", "error");
+        }
+      }
+    };
+
+    void loadSidebarOrder();
+    return () => {
+      cancelled = true;
+    };
+  }, [sidebarOrderUserKey, showToast]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -1318,10 +1355,10 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
   );
   const savedSidebarOrder = useMemo(
     () =>
-      sidebarOrderState.storageKey === sidebarOrderStorageKey
+      sidebarOrderState.userKey === sidebarOrderUserKey
         ? sidebarOrderState.ids
         : [],
-    [sidebarOrderState, sidebarOrderStorageKey],
+    [sidebarOrderState, sidebarOrderUserKey],
   );
   const orderedVisibleTabs = useMemo(() => {
     const visibleIds = visibleTabs.map((tab) => tab.id);
@@ -2613,14 +2650,20 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
                   );
 
                   setSidebarOrderState({
-                    storageKey: sidebarOrderStorageKey,
+                    userKey: sidebarOrderUserKey,
                     ids: nextOrder,
                   });
-                  if (sidebarOrderStorageKey) {
-                    safeLocalStorage.setItem(
-                      sidebarOrderStorageKey,
-                      JSON.stringify(nextOrder),
-                    );
+                  if (sidebarOrderUserKey) {
+                    void setHomeSidebarOrder(
+                      sidebarOrderUserKey,
+                      nextOrder,
+                    ).catch((error) => {
+                      console.error("Error saving quick access order:", error);
+                      showToast(
+                        "No se pudo guardar el orden de accesos rápidos.",
+                        "error",
+                      );
+                    });
                   }
                 }}
               >
