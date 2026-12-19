@@ -1,10 +1,16 @@
 {
-  "version": "2.2.47",
+  "version": "2.2.48",
   "versionstorage": "2.1.7",
   "notasDeSistemas": "2.1.9",
   "releaseNotes": [
   ],
   "systemNotes": [
+    {
+      "date": "2026-12-19",
+      "title": "Corregir borrado de movimientos con espejo de factura",
+      "url": "",
+      "description": "Al borrar un movimiento, se eliminan el espejo de factura y las notas de crédito manuales existentes sin consultar documentos de nota de crédito que nunca se crean; esto evita que los permisos de Firestore bloqueen la transacción."
+    },
     {
       "date": "2026-12-09",
       "title": "Recorte congelado en ventana flotante y lectura de códigos dañados",

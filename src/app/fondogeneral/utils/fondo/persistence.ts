@@ -159,7 +159,6 @@ export async function persistMovementToFirestore(
           const deletedId = before.id;
           facturaMirrorRefs.push(
             FacturasService.buildMovementRef(normalizedCompany, deletedId),
-            FacturasService.buildMovementRef(normalizedCompany, `${deletedId}-NC`),
           );
           const manualCreditNotes = Array.isArray(before.appliedCreditNotes)
             ? before.appliedCreditNotes.filter((note) =>
