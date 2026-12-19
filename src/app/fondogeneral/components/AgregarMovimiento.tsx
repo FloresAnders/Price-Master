@@ -63,6 +63,31 @@ type PendingCreditInvoiceOption = {
 
 const MAX_INVOICES_PER_MOVEMENT = 10;
 
+const findProviderForInput = (
+  value: string,
+  providers: ProviderOption[],
+): ProviderOption | undefined => {
+  const normalizedValue = value.trim().toLocaleLowerCase();
+  if (!normalizedValue) return undefined;
+
+  const exactMatch = providers.find((provider) =>
+    [
+      provider.code,
+      provider.name,
+      `${provider.name} (${provider.code})`,
+    ].some((candidate) => candidate.trim().toLocaleLowerCase() === normalizedValue),
+  );
+  if (exactMatch) return exactMatch;
+
+  const codeInParentheses = normalizedValue.match(/\(([^()]*)\)\s*$/)?.[1]?.trim();
+  return codeInParentheses
+    ? providers.find(
+        (provider) =>
+          provider.code.trim().toLocaleLowerCase() === codeInParentheses,
+      )
+    : undefined;
+};
+
 type AgregarMovimientoProps = {
   selectedProvider: string;
   onProviderChange: (value: string) => void;
@@ -900,7 +925,21 @@ const AgregarMovimiento: React.FC<AgregarMovimientoProps> = ({
                 value={filter}
                 onChange={(e) => {
                   const value = e.target.value;
+                  const matchingProvider = findProviderForInput(
+                    value,
+                    providers,
+                  );
 
+                  if (matchingProvider) {
+                    if (matchingProvider.code !== selectedProvider) {
+                      onProviderChange(matchingProvider.code);
+                    }
+                    setFilter(
+                      `${matchingProvider.name} (${matchingProvider.code})`,
+                    );
+                    setIsDropdownOpen(false);
+                    return;
+                  }
                   setFilter(value);
                   setIsDropdownOpen(true);
 
@@ -909,7 +948,19 @@ const AgregarMovimiento: React.FC<AgregarMovimientoProps> = ({
                   }
                 }}
                 onFocus={() => setIsDropdownOpen(true)}
-                onBlur={() => {
+                onBlur={(event) => {
+                  const matchingProvider = findProviderForInput(
+                    event.currentTarget.value,
+                    providers,
+                  );
+                  if (matchingProvider) {
+                    if (matchingProvider.code !== selectedProvider) {
+                      onProviderChange(matchingProvider.code);
+                    }
+                    setFilter(
+                      `${matchingProvider.name} (${matchingProvider.code})`,
+                    );
+                  }
                   setTimeout(() => setIsDropdownOpen(false), 200);
                 }}
                 onKeyDown={onFieldKeyDown}

@@ -64,15 +64,18 @@ export function MovementDrawer({
     useState<FondoGeneralIncomeSuggestion | null>(null);
   const [showPaymentCashEditor, setShowPaymentCashEditor] = useState(false);
   const [showIncomeCashEditor, setShowIncomeCashEditor] = useState(false);
+  const [providerSelectionError, setProviderSelectionError] = useState("");
   const confirmSaveLockedRef = useRef(false);
   const preparationRequestRef = useRef(0);
   const suppressNextDrawerCloseRef = useRef(false);
   useFloatingActionsSuppression("movement-drawer", open);
   const {
     onSubmit,
+    onProviderChange,
     isSaving,
     selectedProvider,
     providers,
+    selectedProviderExists,
     invoiceNumber,
     extraInvoices = [],
     notes = "",
@@ -249,6 +252,18 @@ export function MovementDrawer({
   const openConfirmIfAllowed = async () => {
     if (confirmSaveLockedRef.current || isSaving) return;
     if ((agregarMovimientoProps.movementCooldownRemainingMs ?? 0) > 0) return;
+    const providerExists =
+      selectedProviderExists ??
+      Boolean(providers?.some((provider) => provider.code === selectedProvider));
+    const providerIsValid =
+      Boolean(selectedProvider) &&
+      (providerExists ||
+        (editingEntry?.providerCode === selectedProvider && Boolean(editingEntry)));
+    if (!providerIsValid) {
+      setProviderSelectionError("Selecciona un proveedor de la lista.");
+      return;
+    }
+    setProviderSelectionError("");
     const allowed = await beforeConfirmSubmit?.();
     if (allowed === false) return;
     const requestId = preparationRequestRef.current + 1;
@@ -477,6 +492,13 @@ export function MovementDrawer({
           )}
           <AgregarMovimiento
             {...agregarMovimientoProps}
+            onProviderChange={(value) => {
+              if (value) setProviderSelectionError("");
+              onProviderChange(value);
+            }}
+            providerError={
+              agregarMovimientoProps.providerError || providerSelectionError
+            }
             onSubmit={handleSaveClick}
             onFieldKeyDown={handleFieldKeyDown}
           />
