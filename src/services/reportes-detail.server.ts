@@ -156,12 +156,28 @@ function allowedAccountsFor(user: Omit<User, "password">): Set<ReportAccountId> 
   return allowed;
 }
 
+const COMPANIES_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_DETAIL_ALL_ITEMS = 5000;
+let reportCompaniesCache: {
+  loadedAt: number;
+  companies: Empresas[];
+} | null = null;
+
 async function listReportCompanies(): Promise<Empresas[]> {
+  const now = Date.now();
+  if (
+    reportCompaniesCache &&
+    now - reportCompaniesCache.loadedAt < COMPANIES_CACHE_TTL_MS
+  ) {
+    return reportCompaniesCache.companies;
+  }
   const snapshot = await getAdminDb().collection("empresas").get();
-  return snapshot.docs.map((document) => ({
+  const companies = snapshot.docs.map((document) => ({
     id: document.id,
     ...document.data(),
   })) as Empresas[];
+  reportCompaniesCache = { loadedAt: now, companies };
+  return companies;
 }
 
 export async function queryReportDetailItems(
@@ -190,7 +206,8 @@ export async function queryReportDetailItems(
   detailQuery = detailQuery.orderBy("createdAt", "asc");
 
   const selectedLimit = request.limit ?? 50;
-  const requestedCount = selectedLimit === "all" ? Infinity : selectedLimit;
+  const requestedCount =
+    selectedLimit === "all" ? MAX_DETAIL_ALL_ITEMS : selectedLimit;
   const pageSize = 100;
   const results: ReporteMovimientosDetailItem[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;

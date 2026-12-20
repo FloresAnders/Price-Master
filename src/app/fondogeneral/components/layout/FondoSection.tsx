@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import dynamic from "next/dynamic";
 import {
   Pencil,
   Banknote,
@@ -33,9 +34,25 @@ import { usePermissions } from "../../../../hooks/usePermissions";
 import type { Empresas } from "../../../../types/firestore";
 import { getDefaultPermissions } from "../../../../utils/permissions";
 import ConfirmModal from "../../../../components/ui/ConfirmModal";
-import DailyClosingHistoryModal from "../../../../components/modals/DailyClosingHistoryModal";
-import { ManualCreditNoteDrawer } from "../drawers/ManualCreditNoteDrawer";
-import { FondoConfirmModals } from "../FondoConfirmModals";
+
+const DailyClosingHistoryModal = dynamic(
+  () => import("../../../../components/modals/DailyClosingHistoryModal"),
+  { ssr: false },
+);
+const ManualCreditNoteDrawer = dynamic(
+  () =>
+    import("../drawers/ManualCreditNoteDrawer").then((mod) => ({
+      default: mod.ManualCreditNoteDrawer,
+    })),
+  { ssr: false },
+);
+const FondoConfirmModals = dynamic(
+  () =>
+    import("../FondoConfirmModals").then((mod) => ({
+      default: mod.FondoConfirmModals,
+    })),
+  { ssr: false },
+);
 import {
   getControlHorarioShiftTiming,
   getCashOpeningAvailabilityAfterDailyClosing,
@@ -64,7 +81,13 @@ import {
   ClosingTimeExtensionsService,
   getEffectiveMinutesAfterEnd,
 } from "@/services/closing-time-extensions";
-import { AuditHistoryModal } from "../audit-history-modal";
+const AuditHistoryModal = dynamic(
+  () =>
+    import("../audit-history-modal").then((mod) => ({
+      default: mod.AuditHistoryModal,
+    })),
+  { ssr: false },
+);
 import {
   MovimientosFondosService,
   MovementAccountKey,
@@ -79,14 +102,33 @@ import {
 } from "../../utils/fondo/dailyRounding";
 
 
-import DailyClosingModal, {
-  clearDailyClosingModalDraft,
-  DailyClosingFormValues,
-} from "../modals/DailyClosingModal";
-import DailyClosingSummaryModal from "../modals/DailyClosingSummaryModal";
-import CashOpeningModal, { CashOpeningFormValues } from "../modals/CashOpeningModal";
-import FacturaPaymentModal from "../modals/FacturaPaymentModal";
-import { PendingMovementQueueModal } from "../modals/PendingMovementQueueModal";
+import type { DailyClosingFormValues } from "../modals/DailyClosingModal";
+import { clearDailyClosingModalDraft } from "../modals/dailyClosingModalDraft";
+import type { CashOpeningFormValues } from "../modals/CashOpeningModal";
+
+const DailyClosingModal = dynamic(
+  () => import("../modals/DailyClosingModal"),
+  { ssr: false },
+);
+const DailyClosingSummaryModal = dynamic(
+  () => import("../modals/DailyClosingSummaryModal"),
+  { ssr: false },
+);
+const CashOpeningModal = dynamic(
+  () => import("../modals/CashOpeningModal"),
+  { ssr: false },
+);
+const FacturaPaymentModal = dynamic(
+  () => import("../modals/FacturaPaymentModal"),
+  { ssr: false },
+);
+const PendingMovementQueueModal = dynamic(
+  () =>
+    import("../modals/PendingMovementQueueModal").then((mod) => ({
+      default: mod.PendingMovementQueueModal,
+    })),
+  { ssr: false },
+) as unknown as typeof import("../modals/PendingMovementQueueModal").PendingMovementQueueModal;
 import { FondoTotalsSummary } from "../FondoTotalsSummary";
 import { FondoCurrentBalanceCard } from "../FondoCurrentBalanceCard";
 import { ClosingBalanceDisplay } from "../ClosingBalanceDisplay";
@@ -99,7 +141,13 @@ import { PaidFcrInfoRow } from "../PaidFcrInfoRow";
 import { FondoMovementMobileCard } from "../FondoMovementMobileCard";
 import { CompanySelectorContent } from "../CompanySelectorContent";
 import { FondoFiltersToolbar } from "../FondoFiltersToolbar";
-import { MovementDrawer } from "../drawers/MovementDrawer";
+const MovementDrawer = dynamic(
+  () =>
+    import("../drawers/MovementDrawer").then((mod) => ({
+      default: mod.MovementDrawer,
+    })),
+  { ssr: false },
+);
 import { MovementNotesBlock } from "../MovementNotesBlock";
 import { ResizableMovementsViewport } from "../ResizableMovementsViewport";
 import { ResponsiveMovementViews } from "../ResponsiveMovementViews";
@@ -377,7 +425,7 @@ export function FondoSection({
   onCompanySelectorChange?: (node: React.ReactNode | null) => void;
 }) {
   const [quickRange, setQuickRange] = React.useState<string | null>(null);
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, firebaseAuthReady } = useAuth();
   const assignedCompany = user?.ownercompanie?.trim() ?? "";
   const { ownerIds: actorOwnerIds, primaryOwnerId } = useActorOwnership(user);
   const isAdminUser = user?.role === "admin";
@@ -443,7 +491,28 @@ export function FondoSection({
     providers,
     loading: providersLoading,
     error: providersError,
+    refetch: refetchProviders,
   } = useProviders(company, fondoCacheIdentity);
+  // La primera carga puede consultar Firestore antes de que el puente de
+  // sesión de Firebase Auth termine; en ese caso las reglas responden
+  // permission-denied y la lista queda vacía. Reintentamos una vez al estar
+  // listo el puente para recuperar los proveedores sin recargar la página.
+  const providersAuthRetryRef = useRef(false);
+  useEffect(() => {
+    if (!firebaseAuthReady) {
+      providersAuthRetryRef.current = false;
+      return;
+    }
+    if (providersAuthRetryRef.current) return;
+    if (
+      !providersError ||
+      !/false for '|missing or insufficient permissions/i.test(providersError)
+    ) {
+      return;
+    }
+    providersAuthRetryRef.current = true;
+    void refetchProviders({ skipCache: true });
+  }, [firebaseAuthReady, providersError, refetchProviders]);
   const permissions =
     user?.permissions || getDefaultPermissions(user?.role || "user");
   const hasGeneralAccess = Boolean(permissions.fondogeneral);
@@ -6785,7 +6854,13 @@ export function FondoSection({
       )}
 
       {providersError && (
-        <div className="mb-4 text-sm text-red-500">{providersError}</div>
+        <div className="mb-4 text-sm text-red-500">
+          {/false for '|missing or insufficient permissions/i.test(
+            providersError,
+          )
+            ? "No se pudieron cargar los proveedores. Intenta de nuevo."
+            : providersError}
+        </div>
       )}
       {fondoTypesError && (
         <div className="mb-4 flex items-center gap-3 text-sm text-amber-300">
@@ -6812,6 +6887,7 @@ export function FondoSection({
         </div>
       )}
 
+      {movementModalOpen && (
       <MovementDrawer
         open={movementModalOpen}
         onClose={closeMovementModal}
@@ -6998,7 +7074,9 @@ export function FondoSection({
         isQueueCurrentMovementDisabled={!movementQueueScopeKey}
         isQueueCurrentMovementSaving={movementQueueSaving}
       />
+      )}
 
+      {movementQueueModalOpen && (
       <PendingMovementQueueModal
         open={movementQueueModalOpen}
         items={movementQueueItems}
@@ -7008,7 +7086,9 @@ export function FondoSection({
         onLoad={handleLoadMovementQueueItem}
         onDelete={handleDeleteMovementQueueItem}
       />
+      )}
 
+      {manualCreditNoteOpen && (
       <ManualCreditNoteDrawer
         open={manualCreditNoteOpen}
         error={manualCreditNoteError}
@@ -7027,6 +7107,7 @@ export function FondoSection({
           void handleSaveManualCreditNote();
         }}
       />
+      )}
 
       {!isCajaNegra &&
         !movementProvidersLoading &&
@@ -8853,59 +8934,66 @@ export function FondoSection({
         )}
       </div>
 
-      <AuditHistoryModal
-        open={auditModalOpen}
-        onClose={() => setAuditModalOpen(false)}
-        auditModalData={auditModalData}
-        dateTimeFormatter={dateTimeFormatter}
-        formatByCurrency={formatByCurrency}
-        providersMap={providersMap}
-      />
+      {auditModalOpen && (
+        <AuditHistoryModal
+          open={auditModalOpen}
+          onClose={() => setAuditModalOpen(false)}
+          auditModalData={auditModalData}
+          dateTimeFormatter={dateTimeFormatter}
+          formatByCurrency={formatByCurrency}
+          providersMap={providersMap}
+        />
+      )}
       {/* daily closings block removed from inline view */}
-      <DailyClosingModal
-        key={`daily-${dailyClosingModalOpen ? "open" : "closed"}-${editingDailyClosingId ?? dailyClosingInitialValues?.closingDate ?? "new"}`}
-        open={dailyClosingModalOpen}
-        dismissible={!requiredNightDailyClosingActive}
-        onClose={handleCloseDailyClosing}
-        onConfirm={handleConfirmDailyClosing}
-        onTurnoChange={setDailyClosingTurno}
-        initialValues={dailyClosingInitialValues}
-        editId={editingDailyClosingId}
-        onShowHistory={() => {
-          setDailyClosingHistoryRange("today");
-          setDailyClosingHistoryOpen(true);
-        }}
-        employees={employeeOptions}
-        loadingEmployees={employeesLoading}
-        currentBalanceCRC={currentBalanceCRC}
-        currentBalanceUSD={currentBalanceUSD}
-        requireSingleClosingReason={
-          dailyClosingSingleReasonRequired &&
-          !editingDailyClosingId &&
-          !isSuperAdminUser &&
-          !empresaUsesSingleClosing
-        }
-        managerReadonly={!editingDailyClosingId}
-        turno={dailyClosingTurno}
-        requireTurnoSelection={
-          !editingDailyClosingId && isSuperAdminUser
-        }
-        cierreFondoVentasMinutesBeforeEnd={cierreFondoVentasMinutesBeforeEnd}
-        cierreFondoVentasMinutesAfterEnd={cierreFondoVentasMinutesAfterEnd}
-        previousReconciliation={dailyClosingTurno === "N" ? dailyClosingDayD?.reconciliation : null}
-        cumulativeContica={dailyClosingTurno === "N" ? {
-          r08: dailyClosingDayD?.reconciliation?.calculated.cumulativeR08 ?? 0,
-          t11: dailyClosingDayD?.reconciliation?.calculated.cumulativeT11 ?? 0,
-        } : { r08: 0, t11: 0 }}
-        systemVerificationEnabled={activeEmpresaForCompany?.verificacionSistemas !== false}
-      />
+      {dailyClosingModalOpen && (
+        <DailyClosingModal
+          key={`daily-${dailyClosingModalOpen ? "open" : "closed"}-${editingDailyClosingId ?? dailyClosingInitialValues?.closingDate ?? "new"}`}
+          open={dailyClosingModalOpen}
+          dismissible={!requiredNightDailyClosingActive}
+          onClose={handleCloseDailyClosing}
+          onConfirm={handleConfirmDailyClosing}
+          onTurnoChange={setDailyClosingTurno}
+          initialValues={dailyClosingInitialValues}
+          editId={editingDailyClosingId}
+          onShowHistory={() => {
+            setDailyClosingHistoryRange("today");
+            setDailyClosingHistoryOpen(true);
+          }}
+          employees={employeeOptions}
+          loadingEmployees={employeesLoading}
+          currentBalanceCRC={currentBalanceCRC}
+          currentBalanceUSD={currentBalanceUSD}
+          requireSingleClosingReason={
+            dailyClosingSingleReasonRequired &&
+            !editingDailyClosingId &&
+            !isSuperAdminUser &&
+            !empresaUsesSingleClosing
+          }
+          managerReadonly={!editingDailyClosingId}
+          turno={dailyClosingTurno}
+          requireTurnoSelection={
+            !editingDailyClosingId && isSuperAdminUser
+          }
+          cierreFondoVentasMinutesBeforeEnd={cierreFondoVentasMinutesBeforeEnd}
+          cierreFondoVentasMinutesAfterEnd={cierreFondoVentasMinutesAfterEnd}
+          previousReconciliation={dailyClosingTurno === "N" ? dailyClosingDayD?.reconciliation : null}
+          cumulativeContica={dailyClosingTurno === "N" ? {
+            r08: dailyClosingDayD?.reconciliation?.calculated.cumulativeR08 ?? 0,
+            t11: dailyClosingDayD?.reconciliation?.calculated.cumulativeT11 ?? 0,
+          } : { r08: 0, t11: 0 }}
+          systemVerificationEnabled={activeEmpresaForCompany?.verificacionSistemas !== false}
+        />
+      )}
 
-      <DailyClosingSummaryModal
-        open={Boolean(dailyClosingSummaryRecord)}
-        record={dailyClosingSummaryRecord}
-        onClose={() => setDailyClosingSummaryRecord(null)}
-      />
+      {dailyClosingSummaryRecord && (
+        <DailyClosingSummaryModal
+          open={Boolean(dailyClosingSummaryRecord)}
+          record={dailyClosingSummaryRecord}
+          onClose={() => setDailyClosingSummaryRecord(null)}
+        />
+      )}
 
+      {closingPaymentModalOpen && (
       <FacturaPaymentModal
         open={closingPaymentModalOpen}
         target={closingPaymentTarget}
@@ -8968,6 +9056,7 @@ export function FondoSection({
           );
         }}
       />
+      )}
 
       <ConfirmModal
         open={confirmOpenCreateMovement}
@@ -8997,37 +9086,43 @@ export function FondoSection({
         onCancel={() => setMissingShiftModalOpen(false)}
       />
 
-      <FondoConfirmModals
-        confirmPhysicalCountOpen={confirmPhysicalCountOpen}
-        cashOpeningLoading={cashOpeningLoading}
-        handleCancelPhysicalCount={handleCancelPhysicalCount}
-        handleOpenCashOpening={handleOpenCashOpening}
-        pendingCierreModalOpen={pendingCierreModalOpen}
-        closePendingCierreModal={closePendingCierreModal}
-        confirmDeleteEntry={confirmDeleteEntry}
-        deletionKind={movementDeletionKind}
-        deletionRequesterOptions={deletionRequesterOptions}
-        deletionRequestersLoading={deletionRequestersLoading}
-        deleteMovementLoading={isSaving}
-        confirmDeleteMovement={confirmDeleteMovement}
-        cancelDeleteMovement={cancelDeleteMovement}
-      />
+      {(confirmPhysicalCountOpen ||
+        pendingCierreModalOpen ||
+        confirmDeleteEntry?.open) && (
+        <FondoConfirmModals
+          confirmPhysicalCountOpen={confirmPhysicalCountOpen}
+          cashOpeningLoading={cashOpeningLoading}
+          handleCancelPhysicalCount={handleCancelPhysicalCount}
+          handleOpenCashOpening={handleOpenCashOpening}
+          pendingCierreModalOpen={pendingCierreModalOpen}
+          closePendingCierreModal={closePendingCierreModal}
+          confirmDeleteEntry={confirmDeleteEntry}
+          deletionKind={movementDeletionKind}
+          deletionRequesterOptions={deletionRequesterOptions}
+          deletionRequestersLoading={deletionRequestersLoading}
+          deleteMovementLoading={isSaving}
+          confirmDeleteMovement={confirmDeleteMovement}
+          cancelDeleteMovement={cancelDeleteMovement}
+        />
+      )}
 
-      <CashOpeningModal
-        key={`cash-opening-${cashOpeningModalOpen ? "open" : "closed"}-${cashOpeningEditingEntry?.id ?? cashOpeningInitialValues?.openingDate ?? "new"}`}
-        open={cashOpeningModalOpen}
-        required={Boolean(requiredCashOpeningWindow && !cashOpeningEditingEntry)}
-        onClose={handleCloseCashOpening}
-        onConfirm={handleConfirmCashOpening}
-        initialValues={cashOpeningInitialValues}
-        employees={employeeOptions}
-        loadingEmployees={employeesLoading}
-        currentBalanceCRC={currentBalanceCRC}
-        currentBalanceUSD={currentBalanceUSD}
-        managerReadonly={isRegularUser}
-        persistDraft={!cashOpeningEditingEntry}
-        draftStorageKey={`fondogeneral-cash-opening-modal-draft:${company || "default"}:${accountKey}`}
-      />
+      {cashOpeningModalOpen && (
+        <CashOpeningModal
+          key={`cash-opening-${cashOpeningModalOpen ? "open" : "closed"}-${cashOpeningEditingEntry?.id ?? cashOpeningInitialValues?.openingDate ?? "new"}`}
+          open={cashOpeningModalOpen}
+          required={Boolean(requiredCashOpeningWindow && !cashOpeningEditingEntry)}
+          onClose={handleCloseCashOpening}
+          onConfirm={handleConfirmCashOpening}
+          initialValues={cashOpeningInitialValues}
+          employees={employeeOptions}
+          loadingEmployees={employeesLoading}
+          currentBalanceCRC={currentBalanceCRC}
+          currentBalanceUSD={currentBalanceUSD}
+          managerReadonly={isRegularUser}
+          persistDraft={!cashOpeningEditingEntry}
+          draftStorageKey={`fondogeneral-cash-opening-modal-draft:${company || "default"}:${accountKey}`}
+        />
+      )}
 
       <ConfirmModal
         open={pendingZeroAmountCreditNoteModalOpen}
@@ -9118,6 +9213,7 @@ export function FondoSection({
         }
       />
 
+      {dailyClosingHistoryOpen && (
       <DailyClosingHistoryModal
         open={dailyClosingHistoryOpen}
         onClose={() => setDailyClosingHistoryOpen(false)}
@@ -9146,6 +9242,7 @@ export function FondoSection({
         deletionRequestersLoading={deletionRequestersLoading}
         onDeleteLatestClosing={handleDeleteLatestDailyClosing}
       />
+      )}
     </div>
   );
 }

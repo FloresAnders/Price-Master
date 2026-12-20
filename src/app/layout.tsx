@@ -23,10 +23,8 @@ import {
 import { MaintenanceProvider } from "../contexts/MaintenanceContext";
 import { MaintenanceGate } from "../components/maintenance";
 import { SessionListenerPreferencesProvider } from "../contexts/SessionListenerPreferencesContext";
-import {
-  SeasonalEffectsHost,
-  SeasonalEffectsProvider,
-} from "../components/celebraciones";
+import { SeasonalEffectsProvider } from "../components/celebraciones";
+import SeasonalEffectsHostLazy from "../components/celebraciones/SeasonalEffectsHostLazy";
 import ServiceWorkerRegistrar from "../components/pwa/ServiceWorkerRegistrar";
 import NativeNotificationsInitializer from "../components/notifications/NativeNotificationsInitializer";
 import OfflineStatusOverlay from "../components/OfflineStatusOverlay";
@@ -158,7 +156,7 @@ export default function RootLayout({
                       <SystemNotesInitializer />
                       <RegistroTucanSyncInitializer />
                       <SubscriptionNotice />
-                      <SeasonalEffectsHost />
+                      <SeasonalEffectsHostLazy />
                       <HeaderWrapper />
                       <main role="main" className="flex-1 flex flex-col w-full lg:pl-[var(--admin-sidebar-width)] transition-[padding] duration-300">
                         <div className="w-full" suppressHydrationWarning>

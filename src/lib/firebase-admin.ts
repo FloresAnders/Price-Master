@@ -47,9 +47,30 @@ export function readFirebaseServiceAccountFromEnv(
   }
 }
 
+export function isFirebaseEmulatorEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const flag = String(env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR || "")
+    .trim()
+    .toLowerCase();
+  if (flag === "true" || flag === "1") return true;
+  return Boolean(
+    env.FIRESTORE_EMULATOR_HOST?.trim() ||
+      env.FIREBASE_AUTH_EMULATOR_HOST?.trim(),
+  );
+}
+
 export function getAdminApp() {
   const existing = getApps()[0];
   if (existing) return existing;
+
+  // Local Firebase emulators do not use real credentials.
+  if (isFirebaseEmulatorEnabled()) {
+    const projectId =
+      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() ||
+      "demo-pricemaster-perf";
+    return initializeApp({ projectId });
+  }
 
   const serviceAccount = readFirebaseServiceAccountFromEnv();
   return initializeApp({
@@ -65,6 +86,9 @@ export function getAdminAuth() {
 export function resolveAdminFirestoreDatabaseId(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
+  // Emulators expose only the default database.
+  if (isFirebaseEmulatorEnabled(env)) return undefined;
+
   const explicitDatabaseId = env.VERCEL_ENV
     ? env.FIRESTORE_DATABASE_ID?.trim() ||
       env.NEXT_PUBLIC_FIRESTORE_DATABASE_ID?.trim()

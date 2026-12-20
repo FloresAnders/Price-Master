@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -189,17 +190,53 @@ function useAuthState() {
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(
     initialOfflineAuth?.expiresAt || null,
   );
+  const expiresAtRef = useRef<number | null>(
+    initialOfflineAuth?.expiresAt || null,
+  );
   const [sessionWarning, setSessionWarning] = useState(false);
   const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
   const firebaseAuthClaimsKey = buildFirebaseAuthClaimsKey(user);
 
-  const applyAuthState = useCallback((detail: AuthStateDetail) => {
-    setUser(detail.user);
-    setIsAuthenticated(Boolean(detail.user));
-    setSessionExpiresAt(detail.expiresAt);
-    if (!detail.user) setSessionWarning(false);
-    cacheOfflineAuthState(detail);
-  }, []);
+  const applyAuthState = useCallback(
+    (
+      detail: AuthStateDetail,
+      options?: {
+        preserveSinpePreference?: boolean;
+        deferExpiresState?: boolean;
+      },
+    ) => {
+      const incomingUser = detail.user;
+      setUser((current) => {
+        if (!incomingUser) return current === null ? current : null;
+        let nextUser = incomingUser;
+        if (current && options?.preserveSinpePreference) {
+          nextUser = {
+            ...nextUser,
+            sinpeNotificationsEnabled: current.sinpeNotificationsEnabled,
+            sinpeNotificationsPreferenceLoaded:
+              current.sinpeNotificationsPreferenceLoaded,
+          };
+        }
+        if (current && JSON.stringify(current) === JSON.stringify(nextUser)) {
+          return current;
+        }
+        return nextUser;
+      });
+      setIsAuthenticated((current) => {
+        const next = Boolean(incomingUser);
+        return current === next ? current : next;
+      });
+      expiresAtRef.current = detail.expiresAt;
+      if (!options?.deferExpiresState) {
+        setSessionExpiresAt((current) =>
+          current === detail.expiresAt ? current : detail.expiresAt,
+        );
+      }
+      if (!incomingUser) setSessionWarning(false);
+      cacheOfflineAuthState(detail);
+    },
+    [],
+  );
 
   const updateCurrentUser = useCallback((updates: Partial<User>) => {
     setUser((current) =>
@@ -315,14 +352,25 @@ function useAuthState() {
         return;
       }
       const expiresAt = Number(payload.session?.expiresAt || 0) || null;
-      setSessionExpiresAt(expiresAt);
+      expiresAtRef.current = expiresAt;
+      setSessionExpiresAt((current) => {
+        if (current === null) return expiresAt;
+        if (expiresAt === null) return null;
+        // Routine heartbeat extensions do not need a global provider re-render.
+        return Math.abs(expiresAt - current) >= 5 * 60 * 1000
+          ? expiresAt
+          : current;
+      });
       if (payload.user) {
-        applyAuthState({
-          user: withPendingSinpeNotificationPreference(
-            normalizedUser(payload.user),
-          ),
-          expiresAt,
-        });
+        applyAuthState(
+          {
+            user: withPendingSinpeNotificationPreference(
+              normalizedUser(payload.user),
+            ),
+            expiresAt,
+          },
+          { preserveSinpePreference: true, deferExpiresState: true },
+        );
         sessionUserSourceUpdateTime.current =
           payload.session?.userSourceUpdateTime;
       }
@@ -414,7 +462,14 @@ function useAuthState() {
         }
         if (message.type === "heartbeat") {
           const expiresAt = Number(message.expiresAt || 0) || null;
-          setSessionExpiresAt(expiresAt);
+          expiresAtRef.current = expiresAt;
+          setSessionExpiresAt((current) => {
+            if (current === null) return expiresAt;
+            if (expiresAt === null) return null;
+            return Math.abs(expiresAt - current) >= 5 * 60 * 1000
+              ? expiresAt
+              : current;
+          });
         }
       } catch {
         // Ignorar mensajes corruptos o escritos por versiones antiguas.
@@ -449,7 +504,10 @@ function useAuthState() {
               current?.sinpeNotificationsPreferenceLoaded,
           }),
         );
-        if (result.expiresAt) setSessionExpiresAt(result.expiresAt);
+        if (result.expiresAt) {
+          expiresAtRef.current = result.expiresAt;
+          setSessionExpiresAt(result.expiresAt);
+        }
       },
       logout: () => {
         clearClientSession();
@@ -559,11 +617,15 @@ function useAuthState() {
 
   useEffect(() => {
     const updateWarning = () => {
-      const timeLeft = sessionExpiresAt ? sessionExpiresAt - Date.now() : 0;
-      setSessionWarning(
+      const expiresAt = expiresAtRef.current;
+      const timeLeft = expiresAt ? expiresAt - Date.now() : 0;
+      const nextWarning = Boolean(
         user?.role === "superadmin" &&
           timeLeft > 0 &&
           timeLeft <= 30 * 60 * 1000,
+      );
+      setSessionWarning((current) =>
+        current === nextWarning ? current : nextWarning,
       );
     };
     updateWarning();
@@ -593,9 +655,10 @@ function useAuthState() {
   );
 
   const getSessionTimeLeft = useCallback(() => {
-    if (!user || !isAuthenticated || !sessionExpiresAt) return 0;
-    return Math.max(0, (sessionExpiresAt - Date.now()) / (1000 * 60 * 60));
-  }, [isAuthenticated, sessionExpiresAt, user]);
+    const expiresAt = expiresAtRef.current;
+    if (!user || !isAuthenticated || !expiresAt) return 0;
+    return Math.max(0, (expiresAt - Date.now()) / (1000 * 60 * 60));
+  }, [isAuthenticated, user]);
 
   const getFormattedTimeLeft = useCallback(() => {
     const totalMinutes = Math.floor(getSessionTimeLeft() * 60);
@@ -621,25 +684,45 @@ function useAuthState() {
   const updateActivity = useCallback(() => undefined, []);
   const getSessionType = useCallback(() => "server", []);
 
-  return {
-    user,
-    isAuthenticated,
-    loading,
-    firebaseAuthReady,
-    sessionWarning,
-    useTokenAuth: false,
-    login,
-    logout,
-    updateCurrentUser,
-    isAdmin,
-    isSuperAdmin,
-    canChangeOwnercompanie,
-    requiresTwoFactor,
-    getSessionTimeLeft,
-    updateActivity,
-    getSessionType,
-    getFormattedTimeLeft,
-  };
+  return useMemo(
+    () => ({
+      user,
+      isAuthenticated,
+      loading,
+      firebaseAuthReady,
+      sessionWarning,
+      useTokenAuth: false as const,
+      login,
+      logout,
+      updateCurrentUser,
+      isAdmin,
+      isSuperAdmin,
+      canChangeOwnercompanie,
+      requiresTwoFactor,
+      getSessionTimeLeft,
+      updateActivity,
+      getSessionType,
+      getFormattedTimeLeft,
+    }),
+    [
+      canChangeOwnercompanie,
+      firebaseAuthReady,
+      getFormattedTimeLeft,
+      getSessionTimeLeft,
+      getSessionType,
+      isAdmin,
+      isAuthenticated,
+      isSuperAdmin,
+      loading,
+      login,
+      logout,
+      requiresTwoFactor,
+      sessionWarning,
+      updateActivity,
+      updateCurrentUser,
+      user,
+    ],
+  );
 }
 
 type AuthContextValue = ReturnType<typeof useAuthState>;

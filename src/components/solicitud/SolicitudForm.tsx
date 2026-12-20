@@ -78,6 +78,10 @@ export default function SolicitudForm() {
   // Lista de solicitudes
   const [solicitudes, setSolicitudes] = useState<any[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [listCursor, setListCursor] = useState<any>(null);
+  const [listExhausted, setListExhausted] = useState(true);
+  const listRequestIdRef = useRef(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [toDelete, setToDelete] = useState<{
     id: string;
@@ -115,24 +119,59 @@ export default function SolicitudForm() {
     load();
   }, []);
 
-  // Cargamos todas las solicitudes; el filtro de empresa es visual (client-side).
-  const loadSolicitudes = useCallback(async () => {
+  // Cargamos por empresa en páginas con cursor para no leer toda la colección.
+  const loadSolicitudes = useCallback(async (empresa?: string) => {
+    const requestId = ++listRequestIdRef.current;
+    setLoadingMore(false);
     setLoadingList(true);
     try {
-      const rows = await SolicitudesService.getAllSolicitudes();
-      setSolicitudes(rows || []);
+      const page = await SolicitudesService.listSolicitudesPage({
+        pageSize: 100,
+        empresa: empresa || undefined,
+      });
+      if (requestId !== listRequestIdRef.current) return;
+      setSolicitudes(page.items);
+      setListCursor(page.cursor);
+      setListExhausted(page.exhausted);
     } catch (err) {
+      if (requestId !== listRequestIdRef.current) return;
       console.error("Error loading solicitudes:", err);
       setSolicitudes([]);
+      setListCursor(null);
+      setListExhausted(true);
     } finally {
-      setLoadingList(false);
+      if (requestId === listRequestIdRef.current) setLoadingList(false);
     }
   }, []);
 
-  // recargar inicialmente y cuando cambie la referencia de loadSolicitudes
   useEffect(() => {
-    loadSolicitudes();
-  }, [loadSolicitudes]);
+    void loadSolicitudes(empresaFilter || undefined);
+  }, [empresaFilter, loadSolicitudes]);
+
+  const loadMoreSolicitudes = useCallback(async () => {
+    if (loadingMore || listExhausted || !listCursor) return;
+    const requestId = listRequestIdRef.current;
+    setLoadingMore(true);
+    try {
+      const page = await SolicitudesService.listSolicitudesPage({
+        pageSize: 100,
+        empresa: empresaFilter || undefined,
+        cursor: listCursor,
+      });
+      if (requestId !== listRequestIdRef.current) return;
+      setSolicitudes((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+      });
+      setListCursor(page.cursor);
+      setListExhausted(page.exhausted);
+    } catch (err) {
+      if (requestId !== listRequestIdRef.current) return;
+      console.error("Error loading more solicitudes:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [empresaFilter, listCursor, listExhausted, loadingMore]);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -156,7 +195,7 @@ export default function SolicitudForm() {
         text: "Solicitud enviada correctamente.",
       });
       setProductName("");
-      await loadSolicitudes();
+      await loadSolicitudes(empresaFilter || undefined);
     } catch (err) {
       console.error("Error saving solicitud:", err);
       setMessage({ type: "error", text: "Error al enviar la solicitud." });
@@ -528,6 +567,18 @@ export default function SolicitudForm() {
                 </div>
               ))}
             </div>
+            {!listExhausted && listCursor && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadMoreSolicitudes()}
+                  disabled={loadingMore}
+                  className="rounded-md border border-[var(--input-border)] bg-[var(--muted)]/10 px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--muted)]/20 disabled:opacity-50"
+                >
+                  {loadingMore ? "Cargando..." : "Cargar más"}
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>

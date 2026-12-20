@@ -20,6 +20,7 @@ type ClockReference = {
 export default function ServerClock() {
   const referenceRef = useRef<ClockReference | null>(null);
   const requestIdRef = useRef(0);
+  const timeNodeRef = useRef<HTMLTimeElement | null>(null);
   const [serverTime, setServerTime] = useState<Date | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -39,6 +40,10 @@ export default function ServerClock() {
       };
       setServerTime(authoritativeTime);
       setStatus("ready");
+      if (timeNodeRef.current) {
+        timeNodeRef.current.textContent = timeFormatter.format(authoritativeTime);
+        timeNodeRef.current.dateTime = authoritativeTime.toISOString();
+      }
     } catch {
       if (requestId !== requestIdRef.current) return;
       referenceRef.current = null;
@@ -50,12 +55,17 @@ export default function ServerClock() {
   useEffect(() => {
     void synchronize();
 
+    // Update only the time node text so the host page does not re-render every second.
     const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       const reference = referenceRef.current;
-      if (!reference) return;
+      const node = timeNodeRef.current;
+      if (!reference || !node) return;
 
       const elapsedMs = Math.max(0, performance.now() - reference.monotonicTimeMs);
-      setServerTime(new Date(reference.serverTimeMs + elapsedMs));
+      const current = new Date(reference.serverTimeMs + elapsedMs);
+      node.textContent = timeFormatter.format(current);
+      node.dateTime = current.toISOString();
     }, 1_000);
 
     const handleVisibilityChange = () => {
@@ -85,6 +95,7 @@ export default function ServerClock() {
       <span className="leading-none">
         {status === "ready" && serverTime ? (
           <time
+            ref={timeNodeRef}
             className="font-mono text-xs tabular-nums text-[var(--foreground)]"
             dateTime={serverTime.toISOString()}
           >

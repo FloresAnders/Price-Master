@@ -22,7 +22,11 @@ import {
   Timestamp,
   where,
 } from "firebase/firestore";
-import { firebaseConfig, firestoreDatabaseId } from "@/config/firebase";
+import {
+  connectFirebaseAppToEmulators,
+  firebaseConfig,
+  firestoreDatabaseId,
+} from "@/config/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { normalizeUserPermissions } from "@/utils/permissions";
 import {
@@ -247,6 +251,7 @@ export default function SinpeNotificationsInitializer() {
     const realtimeApp =
       getApps().find((app) => app.name === REALTIME_FIREBASE_APP_NAME) ||
       initializeApp(firebaseConfig, REALTIME_FIREBASE_APP_NAME);
+    connectFirebaseAppToEmulators(realtimeApp);
     const realtimeAuth = getAuth(realtimeApp);
     const realtimeDb =
       firestoreDatabaseId === "(default)"

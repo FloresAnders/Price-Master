@@ -2,6 +2,7 @@ import {
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
+  memo,
   useEffect,
   useId,
   useState,
@@ -112,7 +113,7 @@ interface Props {
   }) => void;
 }
 
-export function FondoFiltersToolbar({
+export const FondoFiltersToolbar = memo(function FondoFiltersToolbar({
   filterProviderCode,
   setFilterProviderCode,
   setProviderFilter,
@@ -842,4 +843,4 @@ export function FondoFiltersToolbar({
       </div>
     </section>
   );
-}
+});

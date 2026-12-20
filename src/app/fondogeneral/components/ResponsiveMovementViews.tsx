@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 
 const COMPACT_MOVEMENTS_QUERY = "(max-width: 639px)";
 
@@ -9,7 +9,7 @@ interface Props {
   renderDesktop: () => ReactNode;
 }
 
-export function ResponsiveMovementViews({
+export const ResponsiveMovementViews = memo(function ResponsiveMovementViews({
   renderMobile,
   renderDesktop,
 }: Props) {
@@ -27,4 +27,4 @@ export function ResponsiveMovementViews({
   }, []);
 
   return <>{isCompact ? renderMobile() : renderDesktop()}</>;
-}
+});

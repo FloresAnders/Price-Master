@@ -410,12 +410,33 @@ export class FacturasService {
       limit?: number;
     },
   ): Promise<FacturaMovement[]> {
+    const page = await this.listMovementsByDateRangePage(empresa, {
+      ...opts,
+      pageSize: opts?.limit,
+    });
+    return page.items;
+  }
+
+  static async listMovementsByDateRangePage(
+    empresa: string,
+    opts?: {
+      startIso?: string;
+      endIso?: string;
+      providerCode?: string;
+      paymentType?: string;
+      invoiceNumber?: string;
+      limit?: number;
+      pageSize?: number;
+      cursor?: QueryDocumentSnapshot<DocumentData> | null;
+    },
+  ): Promise<PendingFacturaPage> {
     const company = String(empresa || "").trim();
     const empresaId = this.buildEmpresaDocId(empresa);
     const constraints: QueryConstraint[] = [where("empresa", "==", company)];
     const providerCode = String(opts?.providerCode || "").trim();
     const paymentType = String(opts?.paymentType || "").trim();
     const invoiceNumber = String(opts?.invoiceNumber || "").trim();
+    const pageSize = Math.max(1, Math.min(500, opts?.pageSize ?? opts?.limit ?? 200));
 
     if (providerCode) {
       constraints.push(where("providerCode", "==", providerCode));
@@ -435,7 +456,8 @@ export class FacturasService {
     }
 
     constraints.push(orderBy("createdAt", "desc"));
-    constraints.push(limit(Math.max(1, Math.min(2000, opts?.limit ?? 500))));
+    if (opts?.cursor) constraints.push(startAfter(opts.cursor));
+    constraints.push(limit(pageSize));
 
     const q = query(
       collection(db, this.COLLECTION_NAME, empresaId, this.MOVEMENTS_SUBCOLLECTION),
@@ -443,10 +465,51 @@ export class FacturasService {
     );
 
     const snap = await getDocs(q);
-    return snap.docs.reduce<FacturaMovement[]>((acc, d: QueryDocumentSnapshot<DocumentData>) => {
+    const items = snap.docs.reduce<FacturaMovement[]>((acc, d: QueryDocumentSnapshot<DocumentData>) => {
       const movement = sanitizeFacturaMovement({ id: d.id, ...(d.data() as any) });
       if (movement) acc.push(movement);
       return acc;
     }, []);
+    return {
+      items,
+      cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      exhausted: snap.docs.length < pageSize,
+    };
+  }
+
+  static async listAuditedMovementsByEmpresaPage(
+    empresa: string,
+    opts?: {
+      pageSize?: number;
+      cursor?: QueryDocumentSnapshot<DocumentData> | null;
+    },
+  ): Promise<PendingFacturaPage> {
+    const company = String(empresa || "").trim();
+    const empresaId = this.buildEmpresaDocId(empresa);
+    const pageSize = Math.max(1, Math.min(500, opts?.pageSize ?? 200));
+    const constraints: QueryConstraint[] = [
+      where("empresa", "==", company),
+      where("isAudit", "==", true),
+      orderBy("createdAt", "desc"),
+    ];
+    if (opts?.cursor) constraints.push(startAfter(opts.cursor));
+    constraints.push(limit(pageSize));
+    const snap = await getDocs(query(
+      collection(db, this.COLLECTION_NAME, empresaId, this.MOVEMENTS_SUBCOLLECTION),
+      ...constraints,
+    ));
+    const items = snap.docs.reduce<FacturaMovement[]>((acc, movementDoc) => {
+      const movement = sanitizeFacturaMovement({
+        id: movementDoc.id,
+        ...(movementDoc.data() as Record<string, unknown>),
+      });
+      if (movement) acc.push(movement);
+      return acc;
+    }, []);
+    return {
+      items,
+      cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      exhausted: snap.docs.length < pageSize,
+    };
   }
 }

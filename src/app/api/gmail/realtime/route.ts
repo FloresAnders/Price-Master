@@ -12,6 +12,21 @@ export const runtime = "nodejs";
 
 const noStore = { "Cache-Control": "private, no-store" };
 const REALTIME_SESSION_MS = 55 * 60 * 1000;
+const EMPRESAS_CACHE_TTL_MS = 5 * 60 * 1000;
+let empresasCache: { loadedAt: number; empresas: Empresas[] } | null = null;
+
+async function listEmpresasCached(): Promise<Empresas[]> {
+  const now = Date.now();
+  if (empresasCache && now - empresasCache.loadedAt < EMPRESAS_CACHE_TTL_MS) {
+    return empresasCache.empresas;
+  }
+  const snapshot = await getAdminDb().collection("empresas").get();
+  const empresas = snapshot.docs.map(
+    (doc) => ({ id: doc.id, ...doc.data() }) as Empresas,
+  );
+  empresasCache = { loadedAt: now, empresas };
+  return empresas;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,17 +38,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const empresasSnapshot = await getAdminDb().collection("empresas").get();
-    const empresas = empresasSnapshot.docs
-      .map((snapshot) => ({
-        id: snapshot.id,
-        ...snapshot.data(),
-      }) as Empresas)
-      .filter(
-        (empresa) =>
-          empresa.isActive !== false &&
-          canAccessSinpeEmpresa(authenticated.user, empresa),
-      );
+    const empresas = (await listEmpresasCached()).filter(
+      (empresa) =>
+        empresa.isActive !== false &&
+        canAccessSinpeEmpresa(authenticated.user, empresa),
+    );
     const empresaIds = empresas
       .map((empresa) => String(empresa.id || "").trim())
       .filter(Boolean);

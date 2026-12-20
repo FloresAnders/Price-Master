@@ -1,5 +1,7 @@
-import { initializeApp } from "firebase/app";
+import { initializeApp, type FirebaseApp } from "firebase/app";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
 import {
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
@@ -43,6 +45,11 @@ if (!isConfigValid) {
   );
 }
 
+// Local emulators are opt-in through a public env flag; production keeps the
+// regular Firebase configuration.
+const useFirebaseEmulator =
+  process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true";
+
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
@@ -52,10 +59,12 @@ const app = initializeApp(firebaseConfig);
 // Production defaults to `(default)`. Non-production defaults to
 // `restauracion`. An explicit ID remains available for controlled Preview or
 // local overrides; the Vercel preflight rejects unsafe production values.
-const selectedFirestoreDatabaseId = resolveFirestoreDatabaseId({
-  nodeEnv: process.env.NODE_ENV,
-  explicitDatabaseId: process.env.NEXT_PUBLIC_FIRESTORE_DATABASE_ID,
-});
+const selectedFirestoreDatabaseId = useFirebaseEmulator
+  ? undefined
+  : resolveFirestoreDatabaseId({
+      nodeEnv: process.env.NODE_ENV,
+      explicitDatabaseId: process.env.NEXT_PUBLIC_FIRESTORE_DATABASE_ID,
+    });
 export const firestoreDatabaseId = toFirestoreDatabaseLabel(
   selectedFirestoreDatabaseId,
 );
@@ -115,5 +124,46 @@ export const db = (() => {
 
 // Initialize Storage
 export const storage = getStorage(app);
+
+const firestoreEmulatorHost =
+  process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST?.trim() || "127.0.0.1";
+const firestoreEmulatorPortRaw = Number(
+  process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT || "8080",
+);
+const firestoreEmulatorPort = Number.isFinite(firestoreEmulatorPortRaw)
+  ? firestoreEmulatorPortRaw
+  : 8080;
+const authEmulatorUrl = (() => {
+  const authHost =
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST?.trim() || "127.0.0.1";
+  const authPortRaw = Number(
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_PORT || "9099",
+  );
+  const authPort = Number.isFinite(authPortRaw) ? authPortRaw : 9099;
+  return `http://${authHost}:${authPort}`;
+})();
+
+if (useFirebaseEmulator && typeof window !== "undefined") {
+  connectFirestoreEmulator(db, firestoreEmulatorHost, firestoreEmulatorPort);
+  connectAuthEmulator(getAuth(app), authEmulatorUrl, {
+    disableWarnings: true,
+  });
+}
+
+/**
+ * Dev-only helper for secondary Firebase apps (for example the SINPE realtime
+ * client) so they also stay on the local emulators when the flag is enabled.
+ */
+export function connectFirebaseAppToEmulators(targetApp: FirebaseApp): void {
+  if (!useFirebaseEmulator || typeof window === "undefined") return;
+  connectFirestoreEmulator(
+    getFirestore(targetApp),
+    firestoreEmulatorHost,
+    firestoreEmulatorPort,
+  );
+  connectAuthEmulator(getAuth(targetApp), authEmulatorUrl, {
+    disableWarnings: true,
+  });
+}
 
 export default app;

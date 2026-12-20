@@ -141,6 +141,7 @@ export class SolicitudesService {
   static async listSolicitudesPage(options?: {
     pageSize?: number;
     cursor?: QueryDocumentSnapshot<DocumentData> | null;
+    empresa?: string;
   }): Promise<{
     items: any[];
     cursor: QueryDocumentSnapshot<DocumentData> | null;
@@ -148,7 +149,12 @@ export class SolicitudesService {
   }> {
     const pageSize = Math.max(1, Math.min(options?.pageSize ?? 100, 500));
     const cursor = options?.cursor ?? null;
-    const constraints = [orderBy("createdAt", "desc"), limit(pageSize)];
+    const empresa = String(options?.empresa || "").trim();
+    const constraints = [
+      ...(empresa ? [where("empresa", "==", empresa)] : []),
+      orderBy("createdAt", "desc"),
+      limit(pageSize),
+    ];
     const q = cursor
       ? query(
           collection(db, this.COLLECTION_NAME),

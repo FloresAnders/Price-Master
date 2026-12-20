@@ -11,7 +11,7 @@ import {
   Timer,
   type LucideIcon,
 } from "lucide-react";
-import { FondoSection } from "./components";
+import { FondoSection } from "./components/layout/FondoSection";
 import { useAuth } from "@/hooks/useAuth";
 import { getDefaultPermissions } from "@/utils/permissions";
 import DuplicateFondoGeneralModal from "./components/modals/DuplicateFondoGeneralModal";

@@ -98,6 +98,7 @@ export default function OwnerChatWidget() {
     loaded: sessionListenerPreferencesLoaded,
   } = useSessionListenerPreferences();
   const [open, setOpen] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(true);
   const [pinned, setPinned] = useState<boolean | null>(null);
   const [messageText, setMessageText] = useState("");
   const [messages, setMessages] = useState<OwnerChatMessage[]>([]);
@@ -183,6 +184,16 @@ export default function OwnerChatWidget() {
   }, []);
 
   useEffect(() => {
+    const updateVisibility = () => {
+      setIsTabVisible(document.visibilityState === "visible");
+    };
+    updateVisibility();
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", updateVisibility);
+  }, []);
+
+  useEffect(() => {
     if (pinned === null) return;
     writeOwnerChatPinnedPreference(pinned);
   }, [pinned]);
@@ -246,6 +257,14 @@ export default function OwnerChatWidget() {
       };
     }
 
+    // Pause the listener while the tab is hidden; on return it reconnects and
+    // keeps the last seen message id, so new messages still sound once.
+    if (!isTabVisible) {
+      return () => {
+        active = false;
+      };
+    }
+
     deferStateUpdate(() => {
       if (active) setError("");
     });
@@ -285,7 +304,7 @@ export default function OwnerChatWidget() {
       active = false;
       unsubscribe();
     };
-  }, [activeOwnerId, open, playIncomingSound, user?.id]);
+  }, [activeOwnerId, isTabVisible, open, playIncomingSound, user?.id]);
 
   useEffect(() => {
     let active = true;

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Settings,
   LogOut,
@@ -78,7 +79,10 @@ import { SolicitudesService } from "@/services/solicitudes";
 import { safeLocalStorage, safeWindow } from "../../utils/client";
 import { normalizeUserPermissions } from "../../utils/permissions";
 import FloatingSessionTimer from "../session/FloatingSessionTimer";
-import EditProfileModal from "../edicionPerfil/EditProfileModal";
+const EditProfileModal = dynamic(
+  () => import("../edicionPerfil/EditProfileModal"),
+  { ssr: false },
+);
 import { getLayoutPref, setLayoutPref } from "@/services/layoutPrefsDb";
 import {
   getHomeSidebarOrder,
@@ -91,15 +95,31 @@ import {
   isFondoSectionHash,
   TIEMPOS_TUCAN_TAB_ID,
 } from "@/components/layout/fondoNavigation";
-import {
-  ConfigurationModal,
-  CalculatorModal,
-  CashCounterModal,
-  NotificationModal,
-  DeviceLinkModal,
-} from "../modals";
+const ConfigurationModal = dynamic(
+  () => import("../modals/ConfigurationModal"),
+  { ssr: false },
+);
+const CalculatorModal = dynamic(
+  () => import("../modals/CalculatorModal"),
+  { ssr: false },
+);
+const CashCounterModal = dynamic(
+  () => import("../modals/CashCounterModal"),
+  { ssr: false },
+);
+const NotificationModal = dynamic(
+  () => import("../modals/NotificationModal"),
+  { ssr: false },
+);
+const DeviceLinkModal = dynamic(
+  () => import("../modals/DeviceLinkModal"),
+  { ssr: false },
+);
 import type { UserPermissions } from "../../types/firestore";
-import PasskeyManagerModal from "../auth/PasskeyManagerModal";
+const PasskeyManagerModal = dynamic(
+  () => import("../auth/PasskeyManagerModal"),
+  { ssr: false },
+);
 import {
   PatrioticSeptemberBadge,
   isCostaRicaIndependenceSeason,
@@ -502,14 +522,6 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       cancelled = true;
     };
   }, [isClient]);
-
-  useEffect(() => {
-    if (!audioRef.current) {
-      const audio = new Audio("/arrival-sound.mp3");
-      audio.preload = "auto";
-      audioRef.current = audio;
-    }
-  }, []);
 
   // Guardar preferencia del FloatingSessionTimer cuando cambie
   useEffect(() => {
@@ -2411,47 +2423,57 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       )}
 
       {/* Notification modal (small screens) - now uses NotificationModal from modals folder */}
-      <NotificationModal
-        isOpen={showNotifModal}
-        onClose={() => setShowNotifModal(false)}
-        onSolicitudesSeen={handleSolicitudesSeen}
-        onClosingExtensionsSeen={handleClosingExtensionsSeen}
-        onSave={async () => {
-          // Default behaviour for now: just log the payload. You can replace with any action.
-        }}
-      />
+      {showNotifModal && (
+        <NotificationModal
+          isOpen={showNotifModal}
+          onClose={() => setShowNotifModal(false)}
+          onSolicitudesSeen={handleSolicitudesSeen}
+          onClosingExtensionsSeen={handleClosingExtensionsSeen}
+          onSave={async () => {
+            // Default behaviour for now: just log the payload. You can replace with any action.
+          }}
+        />
+      )}
 
       {/* Configuration Modal */}
-      <ConfigurationModal
-        isOpen={showConfigModal}
-        onClose={() => setShowConfigModal(false)}
-        showSessionTimer={showSessionTimer}
-        onToggleSessionTimer={setShowSessionTimer}
-        showCalculator={showCalculator}
-        onToggleCalculator={setShowCalculator}
-        showCashCounterFloating={showCashCounterFloating}
-        onToggleCashCounterFloating={setShowCashCounterFloating}
-        showSupplierWeekInMenu={showSupplierWeekInMenu}
-        onToggleSupplierWeekInMenu={setShowSupplierWeekInMenu}
-        enableHomeMenuSortMobile={enableHomeMenuSortMobile}
-        onToggleHomeMenuSortMobile={setEnableHomeMenuSortMobile}
-        homeMenuColumns={homeMenuColumns}
-        onChangeHomeMenuColumns={setHomeMenuColumns}
-        onLogoutClick={handleLogoutClick}
-      />
+      {showConfigModal && (
+        <ConfigurationModal
+          isOpen={showConfigModal}
+          onClose={() => setShowConfigModal(false)}
+          showSessionTimer={showSessionTimer}
+          onToggleSessionTimer={setShowSessionTimer}
+          showCalculator={showCalculator}
+          onToggleCalculator={setShowCalculator}
+          showCashCounterFloating={showCashCounterFloating}
+          onToggleCashCounterFloating={setShowCashCounterFloating}
+          showSupplierWeekInMenu={showSupplierWeekInMenu}
+          onToggleSupplierWeekInMenu={setShowSupplierWeekInMenu}
+          enableHomeMenuSortMobile={enableHomeMenuSortMobile}
+          onToggleHomeMenuSortMobile={setEnableHomeMenuSortMobile}
+          homeMenuColumns={homeMenuColumns}
+          onChangeHomeMenuColumns={setHomeMenuColumns}
+          onLogoutClick={handleLogoutClick}
+        />
+      )}
 
-      <EditProfileModal
-        isOpen={showEditProfileModal}
-        onClose={() => setShowEditProfileModal(false)}
-      />
-      <DeviceLinkModal
-        isOpen={showDeviceLinkModal}
-        onClose={() => setShowDeviceLinkModal(false)}
-      />
-      <PasskeyManagerModal
-        isOpen={showPasskeyManager}
-        onClose={() => setShowPasskeyManager(false)}
-      />
+      {showEditProfileModal && (
+        <EditProfileModal
+          isOpen={showEditProfileModal}
+          onClose={() => setShowEditProfileModal(false)}
+        />
+      )}
+      {showDeviceLinkModal && (
+        <DeviceLinkModal
+          isOpen={showDeviceLinkModal}
+          onClose={() => setShowDeviceLinkModal(false)}
+        />
+      )}
+      {showPasskeyManager && (
+        <PasskeyManagerModal
+          isOpen={showPasskeyManager}
+          onClose={() => setShowPasskeyManager(false)}
+        />
+      )}
 
       {canShowAdminSidebar && (
         <aside
@@ -2741,20 +2763,24 @@ export default function Header({ activeTab, onTabChange }: HeaderProps) {
       />
 
       {/* Global Calculator Modal */}
-      <CalculatorModal
-        isOpen={showCalculatorModal}
-        onClose={() => setShowCalculatorModal(false)}
-      />
+      {showCalculatorModal && (
+        <CalculatorModal
+          isOpen={showCalculatorModal}
+          onClose={() => setShowCalculatorModal(false)}
+        />
+      )}
 
       {/* Global Cash Counter Modal */}
-      <CashCounterModal
-        isOpen={showCashCounterModal}
-        requestedAccountId={cashCounterAccountId}
-        onClose={() => {
-          setShowCashCounterModal(false);
-          setCashCounterAccountId(undefined);
-        }}
-      />
+      {showCashCounterModal && (
+        <CashCounterModal
+          isOpen={showCashCounterModal}
+          requestedAccountId={cashCounterAccountId}
+          onClose={() => {
+            setShowCashCounterModal(false);
+            setCashCounterAccountId(undefined);
+          }}
+        />
+      )}
     </>
   );
 }

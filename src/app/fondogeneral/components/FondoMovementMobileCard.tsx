@@ -6,7 +6,7 @@ import {
   ChevronDown,
   Minus,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
 import type { MobileRecordDetail } from "./MobileRecordCard";
 import styles from "./FondoMovementMobileCard.module.css";
@@ -90,7 +90,7 @@ function ObservationDisclosure({ observation }: { observation: string }) {
   );
 }
 
-export function FondoMovementMobileCard({
+function FondoMovementMobileCardComponent({
   ariaLabel,
   title,
   dateTime,
@@ -190,3 +190,5 @@ export function FondoMovementMobileCard({
     </article>
   );
 }
+
+export const FondoMovementMobileCard = memo(FondoMovementMobileCardComponent);

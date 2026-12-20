@@ -6,9 +6,8 @@ import dynamic from "next/dynamic";
 import { useAuth } from "@/hooks/useAuth";
 /*import { Calculator, Smartphone, Type, Banknote, Scan, Clock, Truck, Settings, History, } from lucide-react'*/
 import type { ScanHistoryEntry } from "@/types/barcode";
-import { ClientOnlyHomeMenu } from "@/components/layout";
-import { ref, listAll } from "firebase/storage";
-import { storage } from "@/config/firebase";
+import ClientOnlyHomeMenu from "@/components/layout/ClientOnlyHomeMenu";
+import { ScanningService } from "@/services/scanning";
 import { safeLocalStorage, safeWindow } from "@/utils/client";
 import { getDefaultPermissions } from "@/utils/permissions";
 import {
@@ -49,43 +48,43 @@ const TextConversion = dynamic(
 );
 const CashCounterTabs = dynamic(
   () =>
-    import("@/components/business").then((mod) => ({
+    import("@/components/business/cash-counter-tabs").then((mod) => ({
       default: mod.CashCounterTabs,
     })),
   { ssr: false },
 );
 const ControlHorario = dynamic(
   () =>
-    import("@/components/business").then((mod) => ({
+    import("@/components/business/control-horario").then((mod) => ({
       default: mod.ControlHorario,
     })),
   { ssr: false },
 );
 const TimingControl = dynamic(
   () =>
-    import("@/components/business").then((mod) => ({
-      default: mod.TimingControl,
+    import("@/components/business/TimingControl").then((mod) => ({
+      default: mod.default,
     })),
   { ssr: false },
 );
 const CalculoHorasPrecios = dynamic(
   () =>
-    import("@/components/business").then((mod) => ({
-      default: mod.CalculoHorasPrecios,
+    import("@/components/business/CalculoHorasPrecios").then((mod) => ({
+      default: mod.default,
     })),
   { ssr: false },
 );
 const EmpleadosProximamente = dynamic(
   () =>
-    import("@/components/business").then((mod) => ({
-      default: mod.EmpleadosProximamente,
+    import("@/components/business/EmpleadosProximamente").then((mod) => ({
+      default: mod.default,
     })),
   { ssr: false },
 );
 const SupplierOrders = dynamic(
   () =>
-    import("@/components/business").then((mod) => ({
-      default: mod.SupplierOrders,
+    import("@/components/business/SupplierOrders").then((mod) => ({
+      default: mod.default,
     })),
   { ssr: false },
 );
@@ -243,27 +242,12 @@ export default function HomePage() {
     safeLocalStorage.setItem("scanHistory", JSON.stringify(scanHistory));
   }, [scanHistory]);
 
-  // Function to check if a code has images in Firebase Storage
+  // Reuses the shared Storage filename cache instead of listing all files per code.
   const checkCodeHasImages = useCallback(
     async (barcodeCode: string): Promise<boolean> => {
       if (!isOnline) return false;
       try {
-        const storageRef = ref(storage, "barcode-images/");
-        const result = await listAll(storageRef);
-
-        const hasImages = result.items.some((item) => {
-          const fileName = item.name;
-          return (
-            fileName === `${barcodeCode}.jpg` ||
-            fileName.match(
-              new RegExp(
-                `^${barcodeCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\(\\d+\\)\\.jpg$`,
-              ),
-            )
-          );
-        });
-
-        return hasImages;
+        return await ScanningService.checkCodeHasImages(barcodeCode);
       } catch (error) {
         console.error("Error checking if code has images:", error);
         return false;
@@ -292,33 +276,43 @@ export default function HomePage() {
     [checkCodeHasImages],
   );
 
-  // Effect to check if existing codes in history have images
+  // Effect to check if existing codes in history have images (one batched check).
   useEffect(() => {
-    if (scanHistory.length === 0) return;
+    if (!isOnline) return;
+    const pendingEntries = scanHistory.filter(
+      (entry) => entry.hasImages === undefined,
+    );
+    if (pendingEntries.length === 0) return;
 
+    let cancelled = false;
     const updateHistoryWithImages = async () => {
-      const updatedHistory = await Promise.all(
-        scanHistory.map(async (entry) => {
-          if (entry.hasImages === undefined) {
-            const hasImages = await checkCodeHasImages(entry.code);
+      try {
+        const imageStatusMap =
+          await ScanningService.checkMultipleCodesHaveImages(
+            pendingEntries.map((entry) => entry.code),
+          );
+        if (cancelled) return;
+        setScanHistory((current) => {
+          let changed = false;
+          const updated = current.map((entry) => {
+            if (entry.hasImages !== undefined) return entry;
+            const hasImages = imageStatusMap.get(entry.code) ?? false;
+            if (hasImages === entry.hasImages) return entry;
+            changed = true;
             return { ...entry, hasImages };
-          }
-          return entry;
-        }),
-      );
-
-      // Only update if there are changes
-      const hasChanges = updatedHistory.some(
-        (entry, index) => entry.hasImages !== scanHistory[index]?.hasImages,
-      );
-
-      if (hasChanges) {
-        setScanHistory(updatedHistory);
+          });
+          return changed ? updated : current;
+        });
+      } catch (error) {
+        console.error("Error checking history images:", error);
       }
     };
 
-    updateHistoryWithImages();
-  }, [checkCodeHasImages, scanHistory]); // Added scanHistory back as dependency
+    void updateHistoryWithImages();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, scanHistory]);
 
   const isSuperAdmin = user?.role === "superadmin";
   const resolvedPermissions = user

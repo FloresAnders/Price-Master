@@ -1,12 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { NotebookText } from "lucide-react";
 import { useVersion } from "../../hooks/useVersion";
 import { useTimeMasterLogoSource } from "@/components/celebraciones";
-import ServerClock from "./ServerClock";
 import delikorLogo from "../../../public/Logos/delikor.png";
+
+const ServerClock = dynamic(() => import("./ServerClock"), {
+  ssr: false,
+  loading: () => (
+    <span className="text-[10px] text-[var(--muted-foreground)]">
+      Sincronizando...
+    </span>
+  ),
+});
 
 const socialButtonClass =
   "flex h-11 w-11 items-center justify-center rounded-xl border border-black/10 bg-black/5 text-[var(--foreground)] transition-all duration-200 hover:-translate-y-0.5 hover:border-black/20 hover:bg-black/10 dark:border-white/10 dark:bg-white/5 dark:hover:border-white/20 dark:hover:bg-white/10";

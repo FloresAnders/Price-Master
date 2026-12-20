@@ -57,14 +57,18 @@ function isCacheableStaticRequest(request, url) {
 }
 
 async function networkFirstNavigation(request) {
+  const url = new URL(request.url);
   try {
     const response = await fetch(request);
-    if (response.ok) {
+    // Only the root route is the app shell; never overwrite it with other pages.
+    if (response.ok && url.pathname === "/") {
       const cache = await caches.open(STATIC_CACHE);
       await cache.put(APP_SHELL_URL, response.clone());
     }
     return response;
   } catch {
+    const cachedPage = await caches.match(request);
+    if (cachedPage) return cachedPage;
     const appShell = await caches.match(APP_SHELL_URL);
     if (appShell) return appShell;
     return (await caches.match(OFFLINE_URL)) || Response.error();

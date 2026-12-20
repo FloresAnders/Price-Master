@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 import {
   Plus,
   CalendarDays,
@@ -206,6 +207,10 @@ export default function FacturasCreditoPage() {
   const savedMovementsRevisionRef = useRef(0);
   const [reloadMovementsVersion, setReloadMovementsVersion] = useState(0);
   const [movementsLoading, setMovementsLoading] = useState(false);
+  const [movementsLoadingMore, setMovementsLoadingMore] = useState(false);
+  const [movementsHasMore, setMovementsHasMore] = useState(false);
+  const movementsCursorRef =
+    useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<FacturaMovement | null>(
     null,
@@ -1989,18 +1994,24 @@ export default function FacturasCreditoPage() {
     if (!selectedCompany) {
       movementsRef.current = [];
       loadedMovementsQueryKeyRef.current = "";
+      movementsCursorRef.current = null;
+      setMovementsHasMore(false);
       setMovements([]);
       return;
     }
 
     const revisionAtStart = savedMovementsRevisionRef.current;
     loadedMovementsQueryKeyRef.current = "";
+    movementsCursorRef.current = null;
+    setMovementsHasMore(false);
     setMovementsLoading(true);
     const loadPromise = filterEditedOnly
-      ? FacturasService.listAuditedMovementsByEmpresa(selectedCompany, { limit: 800 })
+      ? FacturasService.listAuditedMovementsByEmpresaPage(selectedCompany, {
+          pageSize: 200,
+        })
       : (() => {
           const range = getFetchDateRange();
-          return FacturasService.listMovementsByDateRange(selectedCompany, {
+          return FacturasService.listMovementsByDateRangePage(selectedCompany, {
             startIso: range.startIso,
             endIso: range.endIso,
             providerCode:
@@ -2012,14 +2023,16 @@ export default function FacturasCreditoPage() {
                 ? undefined
                 : appliedSearchFilters.paymentType,
             invoiceNumber: appliedSearchFilters.invoiceNumber || undefined,
-            limit: 800,
+            pageSize: 200,
           });
         })();
     loadPromise
-      .then((data) => {
+      .then((page) => {
         if (cancelled || revisionAtStart !== savedMovementsRevisionRef.current) return;
-        const visible = data.filter((movement) => !isFacturaPaymentRecord(movement));
+        const visible = page.items.filter((movement) => !isFacturaPaymentRecord(movement));
         movementsRef.current = visible;
+        movementsCursorRef.current = page.cursor;
+        setMovementsHasMore(!page.exhausted && Boolean(page.cursor));
         loadedMovementsQueryKeyRef.current = JSON.stringify(queryView);
         setMovements(visible);
       })
@@ -2040,7 +2053,8 @@ export default function FacturasCreditoPage() {
     return () => {
       cancelled = true;
     };
-  }, [
+    },
+  [
     selectedCompany,
     getFetchDateRange,
     showToast,
@@ -2048,6 +2062,72 @@ export default function FacturasCreditoPage() {
     appliedSearchFilters,
     reloadMovementsVersion,
     queryView,
+  ]);
+
+  const loadMoreMovements = useCallback(async () => {
+    const cursor = movementsCursorRef.current;
+    if (
+      movementsLoadingMore ||
+      !movementsHasMore ||
+      !selectedCompany ||
+      !cursor
+    ) {
+      return;
+    }
+    const revisionAtStart = savedMovementsRevisionRef.current;
+    const queryKeyAtStart = JSON.stringify(queryView);
+    setMovementsLoadingMore(true);
+    try {
+      const page = filterEditedOnly
+        ? await FacturasService.listAuditedMovementsByEmpresaPage(
+            selectedCompany,
+            { pageSize: 200, cursor },
+          )
+        : await FacturasService.listMovementsByDateRangePage(selectedCompany, {
+            startIso: queryView.startIso,
+            endIso: queryView.endIso,
+            providerCode: queryView.providerCode || undefined,
+            paymentType: queryView.paymentType || undefined,
+            invoiceNumber: queryView.invoiceNumber || undefined,
+            pageSize: 200,
+            cursor,
+          });
+      if (
+        revisionAtStart !== savedMovementsRevisionRef.current ||
+        loadedMovementsQueryKeyRef.current !== queryKeyAtStart
+      ) {
+        return;
+      }
+      const visible = page.items.filter(
+        (movement) => !isFacturaPaymentRecord(movement),
+      );
+      movementsRef.current = (() => {
+        const seen = new Set(movementsRef.current.map((item) => item.id));
+        return [
+          ...movementsRef.current,
+          ...visible.filter((item) => !seen.has(item.id)),
+        ];
+      })();
+      movementsCursorRef.current = page.cursor;
+      setMovementsHasMore(!page.exhausted && Boolean(page.cursor));
+      setMovements(movementsRef.current);
+    } catch (error) {
+      console.error("[FACTURAS] Error loading more movements:", error);
+      showToast(
+        "No se pudieron cargar más facturas. Intente de nuevo.",
+        "error",
+        5000,
+      );
+    } finally {
+      setMovementsLoadingMore(false);
+    }
+  }, [
+    filterEditedOnly,
+    movementsHasMore,
+    movementsLoadingMore,
+    queryView,
+    selectedCompany,
+    showToast,
   ]);
 
   useEffect(() => {
@@ -3641,6 +3721,18 @@ export default function FacturasCreditoPage() {
                 Mostrando {pageRange.from}-{pageRange.to} de{" "}
                 {filteredMovements.length}
               </p>
+              {movementsHasMore && (
+                <button
+                  type="button"
+                  onClick={() => void loadMoreMovements()}
+                  disabled={movementsLoadingMore}
+                  className="mt-1 text-xs font-semibold text-cyan-400 transition-colors hover:text-cyan-300 disabled:opacity-50"
+                >
+                  {movementsLoadingMore
+                    ? "Cargando más..."
+                    : "Cargar más facturas"}
+                </button>
+              )}
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2 text-sm text-[var(--foreground)]">
               <span className="inline-flex min-h-11 self-start items-center rounded-full border border-[var(--input-border)] bg-[var(--muted)]/20 px-3 py-1.5 text-xs font-semibold tracking-wide text-[var(--foreground)]/90">

@@ -17,6 +17,36 @@ const movementTypeCategoryCacheByDatabase = new Map();
 const normalizeCurrency = (value) => (value === 'USD' ? 'USD' : 'CRC');
 const safeDocIdPart = (value) => String(value || '').trim();
 
+const buildRelevantMovementSignature = (data) => {
+  if (!data) return '';
+  return JSON.stringify({
+    amountIngreso: Math.trunc(Number(data.amountIngreso ?? 0)) || 0,
+    amountEgreso: Math.trunc(Number(data.amountEgreso ?? 0)) || 0,
+    paymentType: safeDocIdPart(data.paymentType),
+    currency: normalizeCurrency(data.currency),
+    createdAt: String(data.createdAt || '').trim(),
+    accountId: safeDocIdPart(data.accountId) || 'FondoGeneral',
+    empresa: safeDocIdPart(data.empresa),
+    manager: String(data.manager || ''),
+    invoiceNumber: String(data.invoiceNumber || ''),
+    providerCode: String(data.providerCode || ''),
+    notes: String(data.notes || ''),
+  });
+};
+
+const buildAggregateSignature = (data) => {
+  if (!data) return '';
+  return JSON.stringify({
+    amountIngreso: Math.trunc(Number(data.amountIngreso ?? 0)) || 0,
+    amountEgreso: Math.trunc(Number(data.amountEgreso ?? 0)) || 0,
+    paymentType: safeDocIdPart(data.paymentType),
+    currency: normalizeCurrency(data.currency),
+    createdAt: String(data.createdAt || '').trim(),
+    accountId: safeDocIdPart(data.accountId) || 'FondoGeneral',
+    empresa: safeDocIdPart(data.empresa),
+  });
+};
+
 const parseLocalDateFromMovementId = (movementId, createdAtFallback) => {
   const head = String(movementId || '').split('-')[0] || '';
   const parts = head.split('_');
@@ -122,6 +152,16 @@ const handleMovementWrite = async (event) => {
     return;
   }
 
+  // Ignore updates that do not touch data used by reports, detail items or audit.
+  if (
+    before &&
+    after &&
+    buildRelevantMovementSignature(before) ===
+      buildRelevantMovementSignature(after)
+  ) {
+    return;
+  }
+
   const categoryMap = await ensureMovementTypeCategoryCache(eventDatabase, db);
   const refData = after ?? before;
   const createdAt = String(refData?.createdAt || '').trim();
@@ -209,44 +249,27 @@ const handleMovementWrite = async (event) => {
   if (!after) return;
 
   const isCreate = !before;
-  if (isCreate) {
-    update.count = inc(1);
-    if (createdAt) update.lastMovementAt = createdAt;
-  }
+  const aggregateChanged =
+    isCreate ||
+    buildAggregateSignature(before) !== buildAggregateSignature(after);
 
-  const deltaAfter = deltaFromCategory(catAfter, amountIngresoAfter, amountEgresoAfter);
-  const deltaBefore = before
-    ? deltaFromCategory(catBefore, amountIngresoBefore, amountEgresoBefore)
-    : { ingreso: 0, gasto: 0, egreso: 0 };
-  const deltaIngreso = deltaAfter.ingreso - deltaBefore.ingreso;
-  const deltaGasto = deltaAfter.gasto - deltaBefore.gasto;
-  const deltaEgreso = deltaAfter.egreso - deltaBefore.egreso;
+  if (aggregateChanged) {
+    if (isCreate) {
+      update.count = inc(1);
+      if (createdAt) update.lastMovementAt = createdAt;
+    }
 
-  applyTotalsDelta(update, deltaIngreso, deltaGasto, deltaEgreso);
+    const deltaAfter = deltaFromCategory(catAfter, amountIngresoAfter, amountEgresoAfter);
+    const deltaBefore = before
+      ? deltaFromCategory(catBefore, amountIngresoBefore, amountEgresoBefore)
+      : { ingreso: 0, gasto: 0, egreso: 0 };
+    const deltaIngreso = deltaAfter.ingreso - deltaBefore.ingreso;
+    const deltaGasto = deltaAfter.gasto - deltaBefore.gasto;
+    const deltaEgreso = deltaAfter.egreso - deltaBefore.egreso;
 
-  if (isCreate) {
-    setByTypeDelta(
-      update,
-      paymentType,
-      currency,
-      1,
-      deltaAfter.ingreso,
-      deltaAfter.gasto,
-      deltaAfter.egreso,
-    );
-  } else {
-    const typeBefore = safeDocIdPart(before?.paymentType) || '(Sin tipo)';
-    const curBefore = normalizeCurrency(before?.currency);
-    if (typeBefore !== paymentType || curBefore !== currency) {
-      setByTypeDelta(
-        update,
-        typeBefore,
-        curBefore,
-        -1,
-        -deltaBefore.ingreso,
-        -deltaBefore.gasto,
-        -deltaBefore.egreso,
-      );
+    applyTotalsDelta(update, deltaIngreso, deltaGasto, deltaEgreso);
+
+    if (isCreate) {
       setByTypeDelta(
         update,
         paymentType,
@@ -257,31 +280,58 @@ const handleMovementWrite = async (event) => {
         deltaAfter.egreso,
       );
     } else {
-      setByTypeDelta(update, paymentType, currency, 0, deltaIngreso, deltaGasto, deltaEgreso);
+      const typeBefore = safeDocIdPart(before?.paymentType) || '(Sin tipo)';
+      const curBefore = normalizeCurrency(before?.currency);
+      if (typeBefore !== paymentType || curBefore !== currency) {
+        setByTypeDelta(
+          update,
+          typeBefore,
+          curBefore,
+          -1,
+          -deltaBefore.ingreso,
+          -deltaBefore.gasto,
+          -deltaBefore.egreso,
+        );
+        setByTypeDelta(
+          update,
+          paymentType,
+          currency,
+          1,
+          deltaAfter.ingreso,
+          deltaAfter.gasto,
+          deltaAfter.egreso,
+        );
+      } else {
+        setByTypeDelta(update, paymentType, currency, 0, deltaIngreso, deltaGasto, deltaEgreso);
+      }
     }
   }
 
-  await Promise.all([
-    aggRef.set(update, { merge: true }),
-    detailRef.set(
-      {
-        movementId,
-        empresa,
-        createdAt: createdAt || '',
-        accountId,
-        manager: String(after?.manager || ''),
-        paymentType,
-        classification: categoryToClassification(catAfter),
-        amountIngreso: amountIngresoAfter,
-        amountEgreso: amountEgresoAfter,
-        currency,
-        invoiceNumber: String(after?.invoiceNumber || ''),
-        providerCode: String(after?.providerCode || ''),
-        notes: String(after?.notes || ''),
-      },
-      { merge: true },
-    ),
-  ]);
+  const detailWrite = detailRef.set(
+    {
+      movementId,
+      empresa,
+      createdAt: createdAt || '',
+      accountId,
+      manager: String(after?.manager || ''),
+      paymentType,
+      classification: categoryToClassification(catAfter),
+      amountIngreso: amountIngresoAfter,
+      amountEgreso: amountEgresoAfter,
+      currency,
+      invoiceNumber: String(after?.invoiceNumber || ''),
+      providerCode: String(after?.providerCode || ''),
+      notes: String(after?.notes || ''),
+    },
+    { merge: true },
+  );
+
+  if (!aggregateChanged) {
+    await detailWrite;
+    return;
+  }
+
+  await Promise.all([aggRef.set(update, { merge: true }), detailWrite]);
 };
 
 const movementTrigger = (document, database) =>

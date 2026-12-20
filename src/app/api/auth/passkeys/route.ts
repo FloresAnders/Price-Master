@@ -1,20 +1,10 @@
 import { NextResponse } from "next/server";
 import { readAuthSession } from "@/lib/auth/session-store.server";
 import { getPasskeyService } from "@/lib/passkeys/repository.server";
-import type { PasskeyRecord, PublicPasskey } from "@/lib/passkeys/types";
+import { toPublicPasskey } from "@/lib/passkeys/public";
 
 export const runtime = "nodejs";
 const noStore = { "Cache-Control": "no-store" };
-
-export const toPublicPasskey = (passkey: PasskeyRecord): PublicPasskey => ({
-  id: passkey.credentialIdHash,
-  label: passkey.label,
-  deviceType: passkey.deviceType,
-  backedUp: passkey.backedUp,
-  createdAt: passkey.createdAt,
-  lastUsedAt: passkey.lastUsedAt,
-  revokedAt: passkey.revokedAt,
-});
 
 export async function GET(request: Request) {
   try {

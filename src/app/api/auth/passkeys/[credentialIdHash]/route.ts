@@ -4,7 +4,7 @@ import {
   getPasskeyService,
   PasskeyRepositoryError,
 } from "@/lib/passkeys/repository.server";
-import { toPublicPasskey } from "../route";
+import { toPublicPasskey } from "@/lib/passkeys/public";
 
 export const runtime = "nodejs";
 const noStore = { "Cache-Control": "no-store" };

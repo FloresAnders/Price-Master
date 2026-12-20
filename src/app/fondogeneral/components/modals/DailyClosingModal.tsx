@@ -18,6 +18,10 @@ import type { Driver } from "driver.js";
 
 import ConfirmModal from "../../../../components/ui/ConfirmModal";
 import { ModalDialog } from "@/components/ui/ModalDialog";
+import {
+  DAILY_CLOSING_MODAL_DRAFT_KEY,
+  clearDailyClosingModalDraft,
+} from "./dailyClosingModalDraft";
 import FondoGeneralTutorialModal from "@/components/tutorials/fondo-general/FondoGeneralTutorialModal";
 import { loadFondoGeneralDriver } from "@/components/tutorials/fondo-general/fondoGeneralDriver";
 import { useFloatingActionsSuppression } from "@/components/ui/FloatingActionsDock";
@@ -106,7 +110,7 @@ const buildFormState = (
   };
 };
 
-const DAILY_CLOSING_MODAL_DRAFT_KEY = "fondogeneral-daily-closing-modal-draft";
+export { clearDailyClosingModalDraft };
 const DAILY_CLOSING_TUCAN_TURNO_D_KEY_PREFIX =
   "fondogeneral-daily-closing-tucan-turno-d";
 const DAILY_CLOSING_TIEMPOS_TURNO_D_KEY_PREFIX =
@@ -207,15 +211,6 @@ const clearTurnoDSystemValues = (closingDateISO: string) => {
   try {
     window.localStorage.removeItem(buildTucanTurnoDKey(closingDateISO));
     window.localStorage.removeItem(buildTiemposTurnoDKey(closingDateISO));
-  } catch {
-    // ignore storage errors
-  }
-};
-
-export const clearDailyClosingModalDraft = () => {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(DAILY_CLOSING_MODAL_DRAFT_KEY);
   } catch {
     // ignore storage errors
   }
