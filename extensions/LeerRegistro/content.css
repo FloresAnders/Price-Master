@@ -48,6 +48,10 @@
   color: #86efac;
 }
 
+#leer-registro-estado[data-tone='warning'] {
+  color: #fde68a;
+}
+
 #leer-registro-estado[data-tone='error'] {
   color: #fca5a5;
 }

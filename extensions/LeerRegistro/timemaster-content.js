@@ -185,15 +185,21 @@
       tiempos: data.tiempos,
     };
 
-    for (const [name, value] of Object.entries(values)) {
-      if (!Number.isFinite(value) || value < 0) {
-        throw new Error(`El valor ${name.toUpperCase()} no es válido.`);
-      }
-    }
-
     for (const [name, input] of Object.entries(expectedInputs)) {
-      Core.setNativeValue(input, Core.amountToInputValue(values[name]));
+      const value = values[name];
+      Core.setNativeValue(
+        input,
+        Number.isFinite(value) && value >= 0
+          ? Core.amountToInputValue(value)
+          : '',
+      );
     }
+  }
+
+  function countAvailableValues(data) {
+    return ['r08', 't11', 'tucan', 'tiempos'].filter(
+      (name) => Number.isFinite(data?.[name]) && data[name] >= 0,
+    ).length;
   }
 
   async function handleLoadData() {
@@ -210,7 +216,10 @@
     setStatus('Consultando BCR, Contica y Tiempos…');
 
     try {
-      const response = await chrome.runtime.sendMessage({ type: 'LR_COLLECT_ALL' });
+      const response = await chrome.runtime.sendMessage({
+        type: 'LR_COLLECT_ALL',
+        mode: 'closed',
+      });
       if (!response?.ok) {
         throw new Error(response?.error || 'No se pudieron cargar los datos.');
       }
@@ -226,7 +235,15 @@
       }
 
       fillClosingInputs(response.data, expectedSection, expectedInputs);
-      setStatus(`Datos cargados para ${response.data.reportDate}.`, 'success');
+      const availableCount = countAvailableValues(response.data);
+      if (availableCount === 4) {
+        setStatus(`Datos cargados para ${response.data.reportDate}.`, 'success');
+      } else {
+        setStatus(
+          `${availableCount} de 4 datos disponibles para ${response.data.reportDate}; los demás campos quedaron vacíos.`,
+          'warning',
+        );
+      }
     } catch (error) {
       setStatus(
         error instanceof Error ? error.message : String(error),

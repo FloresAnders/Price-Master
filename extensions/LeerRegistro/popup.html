@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Datos de Fondo General</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <header class="popup-header">
+        <div>
+          <p class="eyebrow">LeerRegistro</p>
+          <h1>Datos de Fondo General</h1>
+        </div>
+        <progress
+          id="loading"
+          class="loading-spinner"
+          aria-label="Consultando datos"
+          hidden
+        ></progress>
+      </header>
+
+      <p class="hint">
+        Contica se consulta desde la caja actual abierta.
+      </p>
+
+      <dl class="results" aria-label="Datos obtenidos">
+        <div class="result-row">
+          <dt>R08</dt>
+          <dd id="value-r08"></dd>
+        </div>
+        <div class="result-row">
+          <dt>T11</dt>
+          <dd id="value-t11"></dd>
+        </div>
+        <div class="result-row">
+          <dt>Tucán</dt>
+          <dd id="value-tucan"></dd>
+        </div>
+        <div class="result-row">
+          <dt>Tiempos</dt>
+          <dd id="value-tiempos"></dd>
+        </div>
+      </dl>
+
+      <p id="status" class="status" aria-live="polite"></p>
+
+      <details id="error-details" class="error-details" hidden>
+        <summary>Datos no disponibles</summary>
+        <ul id="error-list"></ul>
+      </details>
+
+      <button id="refresh" type="button">Actualizar datos</button>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

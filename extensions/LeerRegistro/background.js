@@ -6,6 +6,9 @@ const CONTICA_PATTERN = 'https://contica.app/app/modules/cierre/*';
 const TIEMPOS_URL = 'https://www.timemaster.es/#tiempostucan';
 const MESSAGE_TIMEOUT_MS = 130000;
 const BCR_NAVIGATION_RETRIES = 4;
+const COLLECTION_MODES = new Set(['closed', 'current']);
+const activeCollections = new Map();
+let collectionQueue = Promise.resolve();
 
 function getErrorMessage(error) {
   return error instanceof Error ? error.message : String(error || 'Error desconocido.');
@@ -145,61 +148,126 @@ async function createTiemposTab() {
   }
 }
 
-async function collectAll() {
-  const requestedAt = Date.now();
-  const [bcrTab, conticaTab] = await Promise.all([
-    getFirstOpenTab(BCR_PATTERN, 'BCR Corresponsales'),
-    getFirstOpenTab(CONTICA_PATTERN, 'el reporte de cierres de Contica'),
-  ]);
-  const tiemposContext = await createTiemposTab();
+function getOperationalDate(requestedAt) {
+  const date = new Date(requestedAt);
+  if (date.getHours() === 0) date.setDate(date.getDate() - 1);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
+function validAmountOrNull(value) {
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+async function collectBcr(requestedAt) {
+  const tab = await getFirstOpenTab(BCR_PATTERN, 'BCR Corresponsales');
+  return sendBcrCollectorMessage(tab.id, {
+    type: 'LR_COLLECT_BCR',
+    requestedAt,
+  });
+}
+
+async function collectContica(requestedAt, mode) {
+  const tab = await getFirstOpenTab(
+    CONTICA_PATTERN,
+    'el reporte de cierres de Contica',
+  );
+  return sendCollectorMessage(tab.id, 'contica-content.js', {
+    type:
+      mode === 'current'
+        ? 'LR_COLLECT_CONTICA_CURRENT'
+        : 'LR_COLLECT_CONTICA',
+    requestedAt,
+  });
+}
+
+async function collectTiempos(requestedAt) {
+  const context = await createTiemposTab();
   try {
-    const [bcr, contica, tiempos] = await Promise.all([
-      sendBcrCollectorMessage(bcrTab.id, {
-        type: 'LR_COLLECT_BCR',
-        requestedAt,
-      }),
-      sendCollectorMessage(conticaTab.id, 'contica-content.js', {
-        type: 'LR_COLLECT_CONTICA',
-        requestedAt,
-      }),
-      sendCollectorMessage(tiemposContext.tab.id, 'timemaster-content.js', {
+    return await sendCollectorMessage(
+      context.tab.id,
+      'timemaster-content.js',
+      {
         type: 'LR_COLLECT_TIEMPOS',
         requestedAt,
-      }),
-    ]);
-
-    const result = {
-      r08: contica.r08,
-      t11: contica.t11,
-      tucan: bcr.total,
-      tiempos: tiempos.total,
-      reportDate: bcr.reportDate,
-    };
-
-    if (bcr.reportDate !== tiempos.reportDate) {
-      throw new Error('BCR y Tiempos no consultaron la misma fecha operativa.');
-    }
-
-    for (const [name, value] of Object.entries(result)) {
-      if (name === 'reportDate') continue;
-      if (!Number.isFinite(value) || value < 0) {
-        throw new Error(`El valor ${name.toUpperCase()} no es válido.`);
-      }
-    }
-
-    return result;
+      },
+    );
   } finally {
-    if (tiemposContext.temporary && tiemposContext.tab.id) {
-      await chrome.tabs.remove(tiemposContext.tab.id).catch(() => undefined);
+    if (context.temporary && context.tab.id) {
+      await chrome.tabs.remove(context.tab.id).catch(() => undefined);
     }
   }
+}
+
+function sourceError(result) {
+  return result.status === 'rejected' ? getErrorMessage(result.reason) : null;
+}
+
+async function collectAll(mode = 'closed') {
+  const requestedAt = Date.now();
+  const [bcrResult, conticaResult, tiemposResult] = await Promise.allSettled([
+    collectBcr(requestedAt),
+    collectContica(requestedAt, mode),
+    collectTiempos(requestedAt),
+  ]);
+  const bcr = bcrResult.status === 'fulfilled' ? bcrResult.value : null;
+  const contica =
+    conticaResult.status === 'fulfilled' ? conticaResult.value : null;
+  const tiempos =
+    tiemposResult.status === 'fulfilled' ? tiemposResult.value : null;
+  const errors = {
+    bcr: sourceError(bcrResult),
+    contica: sourceError(conticaResult),
+    tiempos: sourceError(tiemposResult),
+  };
+
+  if (
+    bcr?.reportDate &&
+    tiempos?.reportDate &&
+    bcr.reportDate !== tiempos.reportDate
+  ) {
+    errors.tiempos = 'BCR y Tiempos no consultaron la misma fecha operativa.';
+  }
+
+  return {
+    r08: validAmountOrNull(contica?.r08),
+    t11: validAmountOrNull(contica?.t11),
+    tucan: validAmountOrNull(bcr?.total),
+    tiempos: errors.tiempos ? null : validAmountOrNull(tiempos?.total),
+    reportDate: getOperationalDate(requestedAt),
+    errors,
+  };
+}
+
+function enqueueCollection(mode) {
+  const normalizedMode = COLLECTION_MODES.has(mode) ? mode : 'closed';
+  const active = activeCollections.get(normalizedMode);
+  if (active) return active;
+
+  const task = collectionQueue
+    .catch(() => undefined)
+    .then(() => collectAll(normalizedMode));
+  collectionQueue = task.catch(() => undefined);
+  activeCollections.set(normalizedMode, task);
+  task.then(
+    () => {
+      if (activeCollections.get(normalizedMode) === task) {
+        activeCollections.delete(normalizedMode);
+      }
+    },
+    () => {
+      if (activeCollections.get(normalizedMode) === task) {
+        activeCollections.delete(normalizedMode);
+      }
+    },
+  );
+  return task;
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== 'LR_COLLECT_ALL') return false;
 
-  collectAll()
+  enqueueCollection(message.mode)
     .then((data) => sendResponse({ ok: true, data }))
     .catch((error) => sendResponse({ ok: false, error: getErrorMessage(error) }));
   return true;

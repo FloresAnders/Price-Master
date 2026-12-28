@@ -1,0 +1,224 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  --background: #0f172a;
+  --surface: #172033;
+  --surface-border: #334155;
+  --foreground: #f8fafc;
+  --muted: #a9b5c7;
+  --accent: #22d3ee;
+  --accent-strong: #0891b2;
+  --success: #86efac;
+  --warning: #fde68a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  min-width: 22rem;
+  margin: 0;
+  overflow-wrap: break-word;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+main {
+  padding: 1rem;
+}
+
+.popup-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.popup-header > div {
+  min-width: 0;
+}
+
+.eyebrow {
+  margin: 0 0 0.2rem;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.hint {
+  margin: 0.8rem 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.results {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.result-row {
+  display: grid;
+  min-block-size: 2.65rem;
+  grid-template-columns: minmax(5rem, 1fr) minmax(8rem, 1.5fr);
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  padding: 0.55rem 0.7rem;
+}
+
+dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+dd {
+  min-height: 1.25rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  text-align: right;
+}
+
+.status {
+  min-block-size: 2.25rem;
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.status[data-tone="success"] {
+  color: var(--success);
+}
+
+.status[data-tone="warning"] {
+  color: var(--warning);
+}
+
+.error-details {
+  margin: 0.2rem 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.error-details summary {
+  min-block-size: 1.75rem;
+  cursor: pointer;
+  color: var(--warning);
+}
+
+.error-details ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.15rem;
+}
+
+.error-details li + li {
+  margin-top: 0.35rem;
+}
+
+button {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  min-inline-size: 24px;
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--accent-strong) 28%, transparent);
+  color: var(--foreground);
+  padding: 0.65rem 0.9rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-strong) 42%, transparent);
+}
+
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+progress.loading-spinner:indeterminate::-webkit-progress-bar,
+progress.loading-spinner:indeterminate::-webkit-progress-value,
+progress.loading-spinner:indeterminate::-moz-progress-bar {
+  display: none;
+  background: none;
+}
+
+progress.loading-spinner:indeterminate {
+  --size: 1.65rem;
+  --thickness: 3px;
+  --clip-boundary: calc(100% - var(--thickness));
+  flex: 0 0 auto;
+  inline-size: var(--size);
+  block-size: var(--size);
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent), transparent 72%);
+  mask-image: radial-gradient(
+    farthest-side,
+    transparent var(--clip-boundary),
+    #000 var(--clip-boundary)
+  );
+  animation: leer-registro-spin 900ms linear infinite;
+}
+
+@keyframes leer-registro-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (pointer: coarse) {
+  button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress.loading-spinner:indeterminate {
+    animation-duration: 6s;
+  }
+}
+
+@media (forced-colors: active) {
+  progress.loading-spinner:indeterminate {
+    forced-color-adjust: none;
+    background: conic-gradient(CanvasText, Canvas 72%);
+  }
+}

@@ -1,4 +1,4 @@
-LeerRegistro 1.0.4
+LeerRegistro 1.1.0
 ===================
 
 Objetivo
@@ -17,16 +17,24 @@ Instalacion
 3. Elija "Cargar descomprimida".
 4. Seleccione la carpeta extensions/LeerRegistro.
 
-Uso
----
+Uso desde el popup
+------------------
+1. Mantenga abiertas y autenticadas las pestañas de BCR Corresponsales y
+   Contica.
+2. Pulse el icono de LeerRegistro en la barra del navegador.
+3. El popup consulta los cuatro valores y los muestra. En Contica revisa la
+   caja actual abierta, aunque todavía no se haya cerrado.
+
+El popup abre #tiempostucan en segundo plano para actualizar su reporte.
+Esa pestaña solo se cierra automaticamente cuando fue creada por la extension.
+
+Uso desde Fondo General
+-----------------------
 1. Mantenga abierta y autenticada una pestaña de BCR Corresponsales.
 2. Mantenga abierta y autenticada la pagina de cierres de Contica:
    https://contica.app/app/modules/cierre/index.php?tt=adm
 3. En TimeMaster abra #fondogeneral y el modal "Cierre diario del fondo".
 4. En "Verificacion Contica / Tucan / Tiempos", pulse "Cargar datos".
-
-La extension abre #tiempostucan en segundo plano para actualizar su reporte.
-Esa pestaña solo se cierra automaticamente cuando fue creada por la extension.
 
 Reglas
 ------
@@ -35,8 +43,9 @@ Reglas
   antiguedad minima. Un cierre de las 16:00 puede cargarse inmediatamente.
 - Los cierres de medianoche que Contica asigna al dia anterior conservan esa
   fecha operativa.
-- La carga es completa: si una fuente falla, no se modifican los cuatro campos.
+- Cada valor es independiente. Si no se puede obtener alguno, queda vacio y
+  los demas se muestran o se cargan normalmente.
 - La extension no guarda claves, usuarios, contrasenas ni datos de sesion.
 
 Si la pagina cambia su estructura, LeerRegistro mostrara el origen que no pudo
-leer y conservara intactos los valores que ya estaban en el modal.
+leer y dejara vacio unicamente el dato que no este disponible.

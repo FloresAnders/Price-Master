@@ -33,16 +33,22 @@
     option.click();
   }
 
-  async function selectClosingDateDescending() {
+  async function selectDateDescending(dateType = 'closing') {
     const select = document.querySelector('#bitacora-order-by');
     if (!select) {
       throw new Error('No se encontró el orden de los cierres en Contica.');
     }
 
+    const isOpeningDate = dateType === 'opening';
+    const optionValue = isOpeningDate ? 'opening_date' : 'closing_date';
+    const optionLabel = isOpeningDate
+      ? 'Fecha de apertura descendente'
+      : 'Fecha de cierre descendente';
     const option = Array.from(select.options).find(
-      (candidate) => candidate.value === 'closing_date',
+      (candidate) => candidate.value === optionValue,
     );
     if (!option) {
+      if (isOpeningDate) return;
       throw new Error('Contica no ofrece el orden “Fecha de cierre descendente”.');
     }
 
@@ -52,7 +58,7 @@
       throw new Error('No se encontró el selector visual de orden en Contica.');
     }
 
-    if (Core.normalizeText(toggle.textContent).includes('fecha de cierre descendente')) {
+    if (Core.normalizeText(toggle.textContent).includes(Core.normalizeText(optionLabel))) {
       return;
     }
 
@@ -64,11 +70,11 @@
           Core.findByText(
             document,
             '.dropdown-menu .text',
-            'Fecha de cierre descendente',
+            optionLabel,
           ),
         {
           timeoutMs: 5000,
-          message: 'No se pudo desplegar el orden “Fecha de cierre descendente”.',
+          message: `No se pudo desplegar el orden “${optionLabel}”.`,
         },
       );
     } catch (_error) {
@@ -85,12 +91,10 @@
     try {
       await Core.waitFor(
         () =>
-          Core.normalizeText(toggle.textContent).includes(
-            'fecha de cierre descendente',
-          ),
+          Core.normalizeText(toggle.textContent).includes(Core.normalizeText(optionLabel)),
         {
           timeoutMs: 5000,
-          message: 'Contica no aplicó el orden por fecha de cierre.',
+          message: `Contica no aplicó el orden “${optionLabel}”.`,
         },
       );
     } catch (_error) {
@@ -136,8 +140,7 @@
     const row = viewButton.closest('tr');
     if (row) {
       const closingCell = getTableDateCell(row, 'cierre');
-      const closingInfo = parseClosingInfo(closingCell?.textContent);
-      if (closingInfo) return closingInfo;
+      if (closingCell) return parseClosingInfo(closingCell.textContent);
     }
 
     const container =
@@ -152,6 +155,35 @@
     if (closingMatch) return parseClosingInfo(closingMatch[1]);
 
     return null;
+  }
+
+  function getOpeningDate(viewButton) {
+    const row = viewButton.closest('tr');
+    if (row) {
+      const openingCell = getTableDateCell(row, 'apertura');
+      const openingInfo = parseClosingInfo(openingCell?.textContent);
+      if (openingInfo) return openingInfo.date;
+    }
+
+    const container =
+      row ||
+      viewButton.closest('[class*="card"]') ||
+      viewButton.closest('[class*="item"]') ||
+      viewButton.parentElement;
+    const text = container?.textContent || '';
+    const openingMatch = text.match(
+      /(?:fecha\s+de\s+)?apertura[^\d]*((?:\d{4}\/\d{1,2}\/\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:a\.?\s*m\.?|p\.?\s*m\.?)?)?)/i,
+    );
+    return openingMatch ? Core.parseCostaRicaDate(openingMatch[1]) : null;
+  }
+
+  function getCandidateText(viewButton) {
+    const container =
+      viewButton.closest('tr') ||
+      viewButton.closest('[class*="card"]') ||
+      viewButton.closest('[class*="item"]') ||
+      viewButton.parentElement;
+    return Core.normalizeText(container?.textContent || '');
   }
 
   function getOperationalDateKey(date) {
@@ -192,6 +224,41 @@
     };
   }
 
+  function inspectCurrentCashBox() {
+    const candidates = findViewButtons().map((button) => ({
+      button,
+      closingInfo: getClosingDate(button),
+      openingDate: getOpeningDate(button),
+      text: getCandidateText(button),
+    }));
+    const openCandidates = candidates
+      .filter(
+        (candidate) =>
+          !candidate.closingInfo &&
+          (candidate.openingDate ||
+            /\bcaja actual\b|\bcaja abierta\b|\ben curso\b/.test(candidate.text)),
+      )
+      .sort((left, right) => {
+        const leftCurrent = /\bcaja actual\b|\bcaja abierta\b|\ben curso\b/.test(
+          left.text,
+        );
+        const rightCurrent = /\bcaja actual\b|\bcaja abierta\b|\ben curso\b/.test(
+          right.text,
+        );
+        if (leftCurrent !== rightCurrent) return rightCurrent ? 1 : -1;
+        return (
+          (right.openingDate?.getTime() || 0) -
+          (left.openingDate?.getTime() || 0)
+        );
+      });
+
+    return {
+      selected: openCandidates[0] || null,
+      candidateCount: candidates.length,
+      openCount: openCandidates.length,
+    };
+  }
+
   function formatDetectedClosing(date) {
     return new Intl.DateTimeFormat('es-CR', {
       day: '2-digit',
@@ -208,7 +275,10 @@
     if (!section || !Core.isVisible(section)) return null;
 
     const totals = {};
-    for (const row of section.querySelectorAll('tbody tr')) {
+    const rows = Array.from(section.querySelectorAll('tbody tr'));
+    if (!rows.length) return null;
+
+    for (const row of rows) {
       const cells = Array.from(row.querySelectorAll('td'));
       if (cells.length < 3) continue;
       const productName = Core.normalizeText(cells[0].textContent);
@@ -219,11 +289,10 @@
       totals[productName] = amount;
     }
 
-    if (!Number.isFinite(totals.tucan) || !Number.isFinite(totals.tiempos)) {
-      return null;
-    }
-
-    return { r08: totals.tucan, t11: totals.tiempos };
+    return {
+      r08: Number.isFinite(totals.tucan) ? totals.tucan : null,
+      t11: Number.isFinite(totals.tiempos) ? totals.tiempos : null,
+    };
   }
 
   async function closeOpenProductModal() {
@@ -252,13 +321,13 @@
     );
   }
 
-  async function collectConticaTotals(requestedAt) {
+  async function collectConticaTotals(requestedAt, mode = 'closed') {
     await Core.waitFor(getSearchButton, {
       timeoutMs: 45000,
       message: 'Contica no cargó el formulario de cierres.',
     });
     await selectLastSevenDays();
-    await selectClosingDateDescending();
+    await selectDateDescending(mode === 'current' ? 'opening' : 'closing');
     await closeOpenProductModal();
 
     const searchButton = getSearchButton();
@@ -284,23 +353,41 @@
       message: 'Contica no confirmó resultados nuevos para la búsqueda de cierres.',
     });
 
-    const inspection = inspectClosures(new Date(requestedAt));
-    if (!inspection.selected) {
-      const detected = inspection.parsedDates
-        .slice(0, 5)
-        .map(formatDetectedClosing)
-        .join(', ');
-      const details = [
-        detected ? `Cierres detectados: ${detected}.` : 'No se interpretó ninguna fecha de cierre.',
-        inspection.unparsedCount
-          ? `${inspection.unparsedCount} cierre(s) tenían una fecha no reconocida.`
-          : '',
-      ].filter(Boolean).join(' ');
-      throw new Error(
-        `No se encontró un cierre de Contica para la fecha operativa ${inspection.targetDate}. ${details}`,
-      );
+    let selected;
+    if (mode === 'current') {
+      const inspection = inspectCurrentCashBox();
+      selected = inspection.selected;
+      if (!selected) {
+        throw new Error(
+          inspection.candidateCount
+            ? 'No se encontró una caja actual abierta en Contica.'
+            : 'Contica no mostró cajas que se puedan revisar.',
+        );
+      }
+    } else {
+      const inspection = inspectClosures(new Date(requestedAt));
+      selected = inspection.selected;
+      if (!selected) {
+        const detected = inspection.parsedDates
+          .slice(0, 5)
+          .map(formatDetectedClosing)
+          .join(', ');
+        const details = [
+          detected
+            ? `Cierres detectados: ${detected}.`
+            : 'No se interpretó ninguna fecha de cierre.',
+          inspection.unparsedCount
+            ? `${inspection.unparsedCount} cierre(s) tenían una fecha no reconocida.`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        throw new Error(
+          `No se encontró un cierre de Contica para la fecha operativa ${inspection.targetDate}. ${details}`,
+        );
+      }
     }
-    inspection.selected.button.click();
+    selected.button.click();
 
     return Core.waitFor(findProductTotals, {
       timeoutMs: 45000,
@@ -314,9 +401,17 @@
       return false;
     }
 
-    if (message?.type !== 'LR_COLLECT_CONTICA') return false;
+    if (
+      message?.type !== 'LR_COLLECT_CONTICA' &&
+      message?.type !== 'LR_COLLECT_CONTICA_CURRENT'
+    ) {
+      return false;
+    }
 
-    collectConticaTotals(message.requestedAt)
+    collectConticaTotals(
+      message.requestedAt,
+      message.type === 'LR_COLLECT_CONTICA_CURRENT' ? 'current' : 'closed',
+    )
       .then((data) => sendResponse({ ok: true, data }))
       .catch((error) =>
         sendResponse({

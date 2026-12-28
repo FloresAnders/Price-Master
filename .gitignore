@@ -179,6 +179,10 @@ android/*
 /data/
 !/extensions/
 /extensions/*
+!/extensions/LeerRegistro/
+!/extensions/LeerRegistro/popup.html
+!/extensions/LeerRegistro/popup.css
+!/extensions/LeerRegistro/popup.js
 !/extensions/TimeMasterHerramientas/
 /extensions/TimeMasterHerramientas/*
 !/extensions/TimeMasterHerramientas/vinculartabs-core.js
@@ -194,6 +198,7 @@ android/*
 !/tests/extensions/timemaster-herramientas-vincular-tabs-settings.test.ts
 !/tests/extensions/timemaster-herramientas-vincular-tabs-sync.test.ts
 !/tests/extensions/timemaster-herramientas-vincular-tabs-indexeddb.test.ts
+!/tests/extensions/leer-registro-partial-results.test.ts
 !/tests/passkeys/
 !/tests/passkeys/config.server.test.ts
 !/tests/services/registro-tucan-offline-sync.test.ts
