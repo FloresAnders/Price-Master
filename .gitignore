@@ -191,6 +191,7 @@ android/*
 !/extensions/TimeMasterHerramientas/contica-print-schedule-core.js
 *.test
 *.test.*
+!/tests/auth/collaborators-delete.test.ts
 !/tests/edit/data-editor-company-ownership.test.tsx
 !/tests/fondogeneral/provider-notification-admins.test.tsx
 !/tests/fondogeneral/shift-schedule-month.test.tsx

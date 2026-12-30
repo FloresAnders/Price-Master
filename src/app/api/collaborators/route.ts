@@ -289,60 +289,83 @@ export async function DELETE(request: NextRequest) {
     if (!actor?.id) {
       return NextResponse.json({ error: "No autorizado." }, { status: 401, headers: noStore });
     }
-    const { empresaId, accountId, employeeId } =
-      await request.json();
-    if (!empresaId || !accountId) {
+    const body = await request.json();
+    const empresaId = String(body.empresaId || "").trim();
+    const accountId = String(body.accountId || "").trim();
+    const employeeId = String(body.employeeId || "").trim();
+    if (!empresaId || !accountId || empresaId.includes("/") || accountId.includes("/")) {
       return NextResponse.json({ error: "Datos requeridos." }, { status: 400, headers: noStore });
     }
 
     const db = getAdminDb();
-    const empresaSnapshot = await db.collection("empresas").doc(String(empresaId)).get();
-    if (!empresaSnapshot.exists) {
-      return NextResponse.json({ error: "Empresa no encontrada." }, { status: 404, headers: noStore });
-    }
-    const empresa = empresaSnapshot.data() || {};
-    const empresaOwnerId = String(empresa.ownerId || "");
-    if (!actorOwnsOwner(actor, empresaOwnerId)) {
-      return NextResponse.json({ error: "No autorizado para esta empresa." }, { status: 403, headers: noStore });
-    }
+    const empresaRef = db.collection("empresas").doc(empresaId);
+    const users = db.collection("users");
+    return await db.runTransaction(async (transaction) => {
+      const empresaSnapshot = await transaction.get(empresaRef);
+      if (!empresaSnapshot.exists) {
+        return NextResponse.json({ error: "Empresa no encontrada." }, { status: 404, headers: noStore });
+      }
+      const empresa = empresaSnapshot.data() || {};
+      const ownerId = String(empresa.ownerId || "");
+      if (!actorOwnsOwner(actor, ownerId)) {
+        return NextResponse.json({ error: "No autorizado para esta empresa." }, { status: 403, headers: noStore });
+      }
 
-    const accountRef = db.collection("users").doc(String(accountId));
-    const accountSnapshot = await accountRef.get();
-    if (!accountSnapshot.exists || accountSnapshot.data()?.accountType !== "collaborator") {
-      return NextResponse.json({ error: "Cuenta no encontrada." }, { status: 404, headers: noStore });
-    }
-    const account = accountSnapshot.data() || {};
-    if (
-      String(account.collaboratorEmpresaId || "") !== String(empresaId) ||
-      String(account.ownerId || "") !== empresaOwnerId
-    ) {
-      return NextResponse.json(
-        { error: "Cuenta colaborador no pertenece a esta empresa." },
-        { status: 409, headers: noStore },
-      );
-    }
-    await accountRef.set(
-      { isActive: false, updatedAt: new Date() },
-      { merge: true },
-    );
+      const empleados = Array.isArray(empresa.empleados) ? [...empresa.empleados] : [];
+      let index = empleados.findIndex((item) => item?.accessAccountId === accountId);
+      let account = await transaction.get(users.doc(accountId));
+      if (!account.exists && index >= 0) {
+        // Un ID de cuenta eliminado puede tener reemplazo. Usar solo el vínculo persistido.
+        const storedId = empleados[index].accessEmployeeId;
+        if (storedId) {
+          const matches = await transaction.get(
+            users.where("collaboratorEmployeeId", "==", storedId),
+          );
+          const candidates = matches.docs.filter((doc) => {
+            const user = doc.data();
+            return user.accountType === "collaborator" &&
+              user.collaboratorEmpresaId === empresaId && user.isActive !== false;
+          });
+          const replacement = candidates[0];
+          if (candidates.length > 1 || (replacement && empleados.some(
+            (item) => item?.accessAccountId === replacement.id,
+          ))) {
+            return NextResponse.json(
+              { error: "No se pudo identificar una cuenta exclusiva para este colaborador." },
+              { status: 409, headers: noStore },
+            );
+          }
+          if (replacement) account = replacement;
+        }
+      } else if (!account.exists || account.data()?.accountType !== "collaborator") {
+        return NextResponse.json({ error: "Cuenta no encontrada." }, { status: 404, headers: noStore });
+      }
 
-    const empleados = Array.isArray(empresa.empleados) ? [...empresa.empleados] : [];
-    const index = empleados.findIndex(
-      (item: any) =>
-        String(item?.accessAccountId || "") === String(accountId) ||
-        (employeeId && String(item?.accessEmployeeId || "") === String(employeeId)),
-    );
-    if (index >= 0) {
-      empleados[index] = {
-        ...empleados[index],
-        accessEnabled: false,
-      };
-      await db.collection("empresas").doc(String(empresaId)).set(
-        { empleados, updatedAt: new Date() },
-        { merge: true },
-      );
-    }
-    return NextResponse.json({ ok: true }, { headers: noStore });
+      if (account.exists) {
+        const user = account.data() || {};
+        if (user.collaboratorEmpresaId !== empresaId || String(user.ownerId || "") !== ownerId) {
+          return NextResponse.json(
+            { error: "Cuenta colaborador no pertenece a esta empresa." },
+            { status: 409, headers: noStore },
+          );
+        }
+        if (index < 0 && employeeId && employeeId === user.collaboratorEmployeeId) {
+          index = empleados.findIndex((item) =>
+            !item?.accessAccountId && item?.accessEmployeeId === employeeId,
+          );
+        }
+        transaction.update(account.ref, { isActive: false, updatedAt: new Date() });
+      }
+
+      if (index >= 0) {
+        const employee = { ...empleados[index], accessEnabled: false };
+        if (account.exists) employee.accessAccountId = account.id;
+        else delete employee.accessAccountId;
+        empleados[index] = employee;
+        transaction.update(empresaRef, { empleados, updatedAt: new Date() });
+      }
+      return NextResponse.json({ ok: true, accountId: account.exists ? account.id : null }, { headers: noStore });
+    });
   } catch (error) {
     console.error("Collaborator disable error:", error);
     return NextResponse.json(

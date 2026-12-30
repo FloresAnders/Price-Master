@@ -4,7 +4,7 @@ import React from "react";
 import { Eye, EyeOff, Mail, Plus, Trash2 } from "lucide-react";
 
 import { EmpresasService } from "../../services/empresas";
-import type { User } from "../../types/firestore";
+import type { EmpresaEmpleado, Empresas, User } from "../../types/firestore";
 import {
   getConfiguredShiftSummary,
   validateCompanyShiftHours,
@@ -228,24 +228,71 @@ export default function EmpresasEditorSection({
   };
 
   const disableCollaboratorAccess = async (
-    empresa: any,
-    emp: any,
-  ): Promise<void> => {
-    if (!empresa?.id || !emp?.accessAccountId) return;
-    try {
-      await fetch("/api/collaborators", {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          empresaId: empresa.id,
-          accountId: emp.accessAccountId,
-          employeeId: emp.accessEmployeeId,
-        }),
-      });
-    } catch (error) {
-      console.warn("No se pudo deshabilitar el acceso del colaborador", error);
+    empresa: Empresas,
+    emp: EmpresaEmpleado,
+    accountId: string,
+  ): Promise<string | null> => {
+    const response = await fetch("/api/collaborators", {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        empresaId: empresa.id,
+        accountId,
+        employeeId: emp.accessEmployeeId,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new Error(payload.error || "No se pudo deshabilitar el acceso.");
     }
+    return payload.accountId === undefined ? accountId : payload.accountId;
+  };
+
+  const updateEmployee = (
+    empresa: Empresas,
+    emp: EmpresaEmpleado,
+    replacement: EmpresaEmpleado | null,
+  ) => {
+    setEmpresasData((prev) => prev.map((item) => {
+      if (item !== empresa) return item;
+      const empleados = replacement
+        ? empresa.empleados.map((entry) => entry === emp ? replacement : entry)
+        : empresa.empleados.filter((entry) => entry !== emp);
+      return { ...item, empleados };
+    }));
+  };
+
+  const disableEmployee = async (empresa: Empresas, emp: EmpresaEmpleado, accountId: string) => {
+    try {
+      const resolvedId = await disableCollaboratorAccess(empresa, emp, accountId);
+      const updated = { ...emp, accessEnabled: false };
+      if (resolvedId) updated.accessAccountId = resolvedId;
+      else delete updated.accessAccountId;
+      updateEmployee(empresa, emp, updated);
+      showToast("Acceso deshabilitado", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Error al deshabilitar", "error");
+    }
+  };
+
+  const confirmEmployeeRemoval = (
+    empresa: Empresas,
+    idx: number,
+    emp: EmpresaEmpleado,
+    eIdx: number,
+  ) => {
+    openConfirmModal(
+      "Eliminar Empleado",
+      `¿Desea eliminar al empleado ${emp.Empleado || `N°${eIdx + 1}`}?`,
+      async () => {
+        if (empresa.id && emp.accessAccountId) {
+          await disableCollaboratorAccess(empresa, emp, emp.accessAccountId);
+        }
+        updateEmployee(empresa, emp, null);
+        clearColChangedForEmpresa(empresa, idx);
+      },
+    );
   };
 
   const saveCorreoConfig = async () => {
@@ -929,30 +976,7 @@ export default function EmpresasEditorSection({
                                       Editar
                                     </button>
                                     <button
-                                      onClick={() => {
-                                        openConfirmModal(
-                                          "Eliminar Empleado",
-                                          `¿Desea eliminar al empleado ${emp.Empleado || `N°${eIdx + 1}`}?`,
-                                          () => {
-                                            void disableCollaboratorAccess(
-                                              empresa,
-                                              emp,
-                                            );
-                                            const copy = [...empresasData];
-                                            copy[idx].empleados = copy[
-                                              idx
-                                            ].empleados.filter(
-                                              (_: unknown, i: number) =>
-                                                i !== eIdx,
-                                            );
-                                            setEmpresasData(copy);
-                                            clearColChangedForEmpresa(
-                                              empresa,
-                                              idx,
-                                            );
-                                          },
-                                        );
-                                      }}
+                                      onClick={() => confirmEmployeeRemoval(empresa, idx, emp, eIdx)}
                                       className="px-2 py-1 rounded bg-red-600 text-white text-xs"
                                     >
                                       Eliminar
@@ -1225,56 +1249,11 @@ export default function EmpresasEditorSection({
                                                 collaboratorAccount?.id) && (
                                                 <button
                                                   type="button"
-                                                  onClick={async () => {
-                                                    try {
-                                                      const response = await fetch(
-                                                        "/api/collaborators",
-                                                        {
-                                                          method: "DELETE",
-                                                          credentials: "same-origin",
-                                                          headers: {
-                                                            "Content-Type":
-                                                              "application/json",
-                                                          },
-                                                          body: JSON.stringify({
-                                                            empresaId:
-                                                              empresa.id,
-                                                            accountId:
-                                                              emp.accessAccountId ||
-                                                              collaboratorAccount?.id,
-                                                            employeeId,
-                                                          }),
-                                                        },
-                                                      );
-                                                      const payload =
-                                                        await response.json();
-                                                      if (!response.ok) {
-                                                        throw new Error(
-                                                          payload.error ||
-                                                            "No se pudo deshabilitar.",
-                                                        );
-                                                      }
-                                                      const copy = [
-                                                        ...empresasData,
-                                                      ];
-                                                      copy[idx].empleados[
-                                                        eIdx
-                                                      ].accessEnabled =
-                                                        false;
-                                                      setEmpresasData(copy);
-                                                      showToast(
-                                                        "Acceso deshabilitado",
-                                                        "success",
-                                                      );
-                                                    } catch (error) {
-                                                      showToast(
-                                                        error instanceof Error
-                                                          ? error.message
-                                                          : "Error al deshabilitar",
-                                                        "error",
-                                                      );
-                                                    }
-                                                  }}
+                                                  onClick={() => disableEmployee(
+                                                    empresa,
+                                                    emp,
+                                                    emp.accessAccountId || collaboratorAccount?.id,
+                                                  )}
                                                   className="px-3 py-2 rounded-md border border-red-500/50 text-red-500 text-xs sm:text-sm"
                                                 >
                                                   Deshabilitar acceso
@@ -1462,30 +1441,7 @@ export default function EmpresasEditorSection({
                                         Cerrar
                                       </button>
                                       <button
-                                        onClick={() => {
-                                          openConfirmModal(
-                                            "Eliminar Empleado",
-                                            `¿Desea eliminar al empleado ${emp.Empleado || `N°${eIdx + 1}`}?`,
-                                            () => {
-                                              void disableCollaboratorAccess(
-                                                empresa,
-                                                emp,
-                                              );
-                                              const copy = [...empresasData];
-                                              copy[idx].empleados = copy[
-                                                idx
-                                              ].empleados.filter(
-                                                (_: unknown, i: number) =>
-                                                  i !== eIdx,
-                                              );
-                                              setEmpresasData(copy);
-                                              clearColChangedForEmpresa(
-                                                empresa,
-                                                idx,
-                                              );
-                                            },
-                                          );
-                                        }}
+                                        onClick={() => confirmEmployeeRemoval(empresa, idx, emp, eIdx)}
                                         className="text-xs sm:text-sm px-3 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors flex items-center gap-1 ml-2"
                                       >
                                         <Trash2 className="w-3 h-3 sm:w-4 sm:h-4" />
