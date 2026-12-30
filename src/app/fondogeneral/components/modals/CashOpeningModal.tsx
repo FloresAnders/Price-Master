@@ -8,6 +8,7 @@ import {
   parseBillCountInput,
 } from "@/components/business/cash-counter-tabs/utils";
 import { ModalDialog } from "@/components/ui/ModalDialog";
+import { FondoCounterLoadButton, useFondoCounterLoad } from "./FondoCounterLoadButton";
 
 const CRC_DENOMINATIONS: readonly number[] = [
   20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25,
@@ -140,6 +141,13 @@ const CashOpeningModal: React.FC<CashOpeningModalProps> = ({
   const [usdCounts, setUsdCounts] = useState<CountState>(() =>
     buildFormState(initialValues).usdCounts,
   );
+  const fondoCounterLoad = useFondoCounterLoad({
+    open,
+    currentBalanceCRC,
+    currentBalanceUSD,
+    setCrcCounts,
+    setUsdCounts,
+  });
 
   const secondaryButtonClass =
     "inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--input-border)] px-4 text-sm font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--accent)]/50 hover:bg-[var(--muted)]/20 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto";
@@ -607,6 +615,11 @@ const CashOpeningModal: React.FC<CashOpeningModalProps> = ({
                 Saldo registrado: {formatCurrency("CRC", currentBalanceCRC)} · Diferencia:{" "}
                 {differenceLabel("CRC", diffCRC)}
               </div>
+              {fondoCounterLoad?.currency === "CRC" && (
+                <div className="mt-2 flex justify-end">
+                  <FondoCounterLoadButton {...fondoCounterLoad} />
+                </div>
+              )}
             </section>
 
             <section className="flex h-full flex-col rounded-xl border border-[var(--input-border)] bg-[var(--card-bg)]/40 p-4 sm:p-5">
@@ -683,6 +696,11 @@ const CashOpeningModal: React.FC<CashOpeningModalProps> = ({
                 Saldo registrado: {formatCurrency("USD", currentBalanceUSD)} · Diferencia:{" "}
                 {differenceLabel("USD", diffUSD)}
               </div>
+              {fondoCounterLoad?.currency === "USD" && (
+                <div className="mt-2 flex justify-end">
+                  <FondoCounterLoadButton {...fondoCounterLoad} />
+                </div>
+              )}
             </section>
           </div>
 

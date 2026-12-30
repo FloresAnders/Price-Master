@@ -195,6 +195,7 @@ android/*
 !/tests/edit/data-editor-company-ownership.test.tsx
 !/tests/fondogeneral/provider-notification-admins.test.tsx
 !/tests/fondogeneral/shift-schedule-month.test.tsx
+!/tests/fondogeneral/fondo-counter-load-button.test.tsx
 !/tests/extensions/timemaster-herramientas-cambiotab-observation.test.ts
 !/tests/extensions/timemaster-herramientas-vincular-tabs-settings.test.ts
 !/tests/extensions/timemaster-herramientas-vincular-tabs-sync.test.ts
