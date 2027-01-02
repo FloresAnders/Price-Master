@@ -1,6 +1,88 @@
 import type { PendingNightDailyClosing } from "@/services/movimientos-fondos";
+import type { Empresas } from "@/types/firestore";
+import { getCostaRicaDateKeyAndMinute, getCostaRicaOperationalDateKey } from "@/utils/controlHorarioManager";
+import { getConfiguredShiftHours } from "@/utils/companyShiftHours";
+import { APERTURA_FONDO_PROVIDER_CODE } from "../../constants";
+import type { FondoEntry } from "../../types";
+import { buildCostaRicaDayRange } from "../costaRicaDay";
+import type { FondoGeneralOpeningValidationResult } from "../fondo/openingRequirement";
 
 export type { PendingNightDailyClosing } from "@/services/movimientos-fondos";
+
+export type MorningSalesClosing = {
+  operationalDateKey: string;
+  openingId: string;
+  providerCode: string;
+  invoiceNumber: string;
+};
+
+function isNextMorning(iso: string, dateKey: string) {
+  const now = getCostaRicaDateKeyAndMinute(iso);
+  if (!now || now.minuteOfDay >= 12 * 60) return false;
+  const startOfToday = Date.parse(buildCostaRicaDayRange(now.dateKey).startIso);
+  return getCostaRicaDateKeyAndMinute(new Date(startOfToday - 1).toISOString())?.dateKey === dateKey;
+}
+
+export function resolveMorningSalesClosing(args: {
+  nowISO: string;
+  empresa: Empresas | null | undefined;
+  providerCode: string | null;
+  validation: FondoGeneralOpeningValidationResult;
+}): MorningSalesClosing | null {
+  const { empresa, validation, providerCode, nowISO } = args;
+  if (
+    !validation.allowed ||
+    !providerCode ||
+    !empresa ||
+    (empresa.id || empresa.name || "").trim().toUpperCase() !== "DELIFOOD" ||
+    !getConfiguredShiftHours(empresa) ||
+    empresa.unicoCierre ||
+    validation.latestClosing?.turno !== "D" ||
+    validation.latestClosing.singleClosingReason
+  ) {
+    return null;
+  }
+
+  const operationalDateKey = getCostaRicaOperationalDateKey(
+    validation.latestClosing.closingDate, empresa.horarioApertura,
+  );
+  if (!operationalDateKey || !isNextMorning(nowISO, operationalDateKey)) return null;
+
+  // La consulta de apertura ya trae los movimientos posteriores al cierre D, más recientes primero.
+  const movements = validation.movementsSinceClosing ?? [];
+  const opening = movements.find((entry) =>
+    entry.accountId === "FondoGeneral" && entry.providerCode === APERTURA_FONDO_PROVIDER_CODE,
+  );
+  if (
+    !opening?.id ||
+    getCostaRicaDateKeyAndMinute(opening.createdAt)?.dateKey !== operationalDateKey ||
+    movements.some((entry) => entry.accountId === "FondoGeneral" &&
+      (entry.providerCode === providerCode || entry.criticalDeletionKind === "sales-fund-closing"))
+  ) return null;
+  const [, month, day] = operationalDateKey.split("-");
+  return { operationalDateKey, openingId: opening.id, providerCode, invoiceNumber: day + month };
+}
+
+// Ventas conserva la hora real para calcular el saldo. El cierre diario pertenece al día recuperado.
+export function getPendingNightClosingDate(pending: PendingNightDailyClosing): string {
+  if (!pending.recoveredOpeningId || !isNextMorning(pending.createdAt, pending.operationalDateKey)) {
+    return pending.createdAt;
+  }
+  const end = buildCostaRicaDayRange(pending.operationalDateKey).endIsoExclusive;
+  return new Date(Date.parse(end) - 60_000).toISOString();
+}
+
+export function getSalesClosingOperationalDateKey(
+  entry: Pick<FondoEntry, "id" | "createdAt" | "turno" | "pendingNightDailyClosing">,
+  horarioApertura?: string | null,
+) {
+  const pending = entry.pendingNightDailyClosing;
+  const date = entry.turno === "N" && pending && pending.movementId === entry.id &&
+    Date.parse(pending.createdAt) === Date.parse(entry.createdAt)
+    ? getPendingNightClosingDate(pending)
+    : entry.createdAt;
+  return getCostaRicaOperationalDateKey(date, horarioApertura);
+}
 
 export function shouldBypassPendingNightDailyClosing(args: {
   isAdminOrSuperAdmin: boolean;
@@ -11,6 +93,7 @@ export function shouldBypassPendingNightDailyClosing(args: {
 
 export function buildPendingNightDailyClosing(args: {
   movementId: string;
+  recoveredOpeningId?: string;
   turno?: "D" | "N";
   createdAt: string;
   operationalDateKey: string;
@@ -71,6 +154,7 @@ export function buildPendingNightDailyClosing(args: {
   return {
     version: 1,
     movementId: args.movementId,
+    ...(args.recoveredOpeningId ? { recoveredOpeningId: args.recoveredOpeningId } : {}),
     turno: "N",
     createdAt: new Date(createdAtMs).toISOString(),
     dueAt: new Date(dueAtMs).toISOString(),

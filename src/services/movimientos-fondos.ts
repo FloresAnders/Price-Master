@@ -44,6 +44,8 @@ export type MovementAccountKey =
 export type PendingNightDailyClosing = {
   version: 1;
   movementId: string;
+  /** Apertura nocturna que seguía vigente al registrar las ventas a la mañana siguiente. */
+  recoveredOpeningId?: string;
   turno: "N";
   createdAt: string;
   dueAt: string;

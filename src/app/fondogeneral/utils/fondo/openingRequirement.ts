@@ -29,6 +29,7 @@ export type FondoGeneralOpeningValidationResult =
       allowed: true;
       latestMovement?: FondoEntry | null;
       latestClosing?: DailyClosingRecord | null;
+      movementsSinceClosing?: FondoEntry[];
     }
   | {
       allowed: false;
@@ -271,7 +272,7 @@ export async function validateFondoGeneralOpeningRequirement(args: {
         };
       }
 
-      return { allowed: true, latestMovement, latestClosing };
+      return { allowed: true, latestMovement, latestClosing, movementsSinceClosing };
     }
 
     let recentMovements: FondoEntry[];

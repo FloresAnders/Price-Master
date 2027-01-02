@@ -70,10 +70,14 @@ import { getAuthoritativeNowISO } from "@/utils/serverTime";
 import { calculateTotalRoundingSummary } from "./fondo/totalRounding";
 import {
   buildPendingNightDailyClosing,
+  getSalesClosingOperationalDateKey,
+  resolveMorningSalesClosing,
   shouldBypassPendingNightDailyClosing,
+  type MorningSalesClosing,
 } from "./closing/pendingNightDailyClosing";
 
 export interface SubmitFondoDeps {
+  morningSalesClosing?: MorningSalesClosing | null;
   [key: string]: any;
 }
 
@@ -167,6 +171,7 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
     movementCurrency,
     solicitarApertura = true,
     cierreFondoVentasTurnoSelection = "",
+    morningSalesClosing,
     fondoMovementIntervalSeconds,
   } = deps;
 
@@ -211,8 +216,13 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
     setManagerError("");
   }
 
-  const effectiveInvoiceNumber =
-    isCajaNegra && accountKey !== "Tiempos" && !editingEntryId
+  const recovery = !editingEntryId && accountKey === "FondoGeneral" &&
+    namespace === "fg" && configurarHorasTurno && morningSalesClosing?.providerCode === selectedProvider
+    ? morningSalesClosing
+    : null;
+  const effectiveInvoiceNumber = recovery
+    ? recovery.invoiceNumber
+    : isCajaNegra && accountKey !== "Tiempos" && !editingEntryId
       ? getTodayInvoiceMMDD()
       : invoiceNumber;
 
@@ -322,7 +332,7 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
     !editingEntryId;
   if (shouldValidateConfiguredShiftManager) {
     try {
-      const resolution = await resolveShiftEmployeesForNow(nowISO);
+      const resolution = await resolveShiftEmployeesForNow(nowISO, recovery?.operationalDateKey);
       if (!resolution || resolution.mode === "manual") {
         setManagerError("Fuera del horario operativo configurado");
         showToast(
@@ -386,6 +396,10 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
     String(selectedProvider || "").trim().toUpperCase() ===
       CIERRE_FONDO_VENTAS_PROVIDER_NAME;
   const canBypassClosingWindows = isAdminUser || isSuperAdminUser;
+  if (recovery && (!isCierreFondoVentasSelection || invoiceDocType !== "FCO")) {
+    showToast("El cierre pendiente solo admite CIERRE FONDO VENTAS de contado.", "warning", 5000);
+    return;
+  }
   const bypassPendingNightDailyClosing = shouldBypassPendingNightDailyClosing({
     isAdminOrSuperAdmin: canBypassClosingWindows,
     bloquearCierre: activeEmpresaForCompany?.bloquearCierre,
@@ -394,14 +408,14 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
     activeEmpresaForCompany?.cierreFondoVentasMinutesAfterEnd ??
     CIERRE_FONDO_VENTAS_MINUTES_AFTER_END;
   const cierreFondoVentasOperationalDateKey = isCierreFondoVentasSelection
-    ? getCostaRicaOperationalDateKey(
+    ? recovery?.operationalDateKey ?? getCostaRicaOperationalDateKey(
         nowISO,
         activeEmpresaForCompany?.horarioApertura,
       )
     : null;
   let cierreFondoVentasApprovedDayExtension: ClosingTimeExtensionRecord | null = null;
   let cierreFondoVentasApprovedNightExtension: ClosingTimeExtensionRecord | null = null;
-  if (isCierreFondoVentasSelection && company) {
+  if (isCierreFondoVentasSelection && company && !recovery) {
     try {
       const [dayExtension, nightExtension] = await Promise.all([
         ClosingTimeExtensionsService.getApprovedExtensionForClosingWindow({
@@ -437,6 +451,7 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
 
   if (
     isCierreFondoVentasSelection &&
+    !recovery &&
     !editingEntryId &&
     activeEmpresaForCompany
   ) {
@@ -482,8 +497,8 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
           return (
             provider?.name?.toUpperCase() === CIERRE_FONDO_VENTAS_PROVIDER_NAME &&
             Number.isFinite(createdAtMs) &&
-            getCostaRicaOperationalDateKey(
-              createdAt,
+            getSalesClosingOperationalDateKey(
+              entry,
               activeEmpresaForCompany.horarioApertura,
             ) === operationalDateKey &&
             !isWithinFondoVentasNightClosingWindow({
@@ -938,6 +953,19 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
         7000,
       );
       return;
+    }
+    if (recovery) {
+      const current = resolveMorningSalesClosing({
+        nowISO,
+        empresa: activeEmpresaForCompany,
+        providerCode: selectedProvider,
+        validation: openingValidation,
+      });
+      if (current?.openingId !== recovery.openingId ||
+          current.operationalDateKey !== recovery.operationalDateKey) {
+        showToast("El cierre de ayer ya no está disponible. Vuelve a abrir el movimiento.", "warning", 6000);
+        return;
+      }
     }
   }
 
@@ -1556,7 +1584,7 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
           CIERRE_FONDO_VENTAS_PROVIDER_NAME ||
         String(selectedProvider || "").trim().toUpperCase() ===
           CIERRE_FONDO_VENTAS_PROVIDER_NAME;
-      const privilegedCierreVentas = isCierreVentas && !isRegularUser;
+      const privilegedCierreVentas = isCierreVentas && !isRegularUser && !recovery;
       const manualCierreVentasTurno =
         cierreFondoVentasTurnoSelection === "D" ||
         cierreFondoVentasTurnoSelection === "N"
@@ -1572,14 +1600,11 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
         showToast("Debe seleccionar Turno D, Turno N o Sin turno.", "warning", 5000);
         return;
       }
-      const cierreTiming = isCierreVentas && !privilegedCierreVentas
+      const cierreTiming = isCierreVentas && !privilegedCierreVentas && !recovery
         ? await resolveShiftTimingForNow(nowISO)
         : null;
       const cierreOperationalDateKey = isCierreVentas
-        ? getCostaRicaOperationalDateKey(
-            nowISO,
-            activeEmpresaForCompany?.horarioApertura,
-          )
+        ? cierreFondoVentasOperationalDateKey
         : null;
       const occupiedClosingShifts = getOccupiedClosingShifts(
         isCierreVentas
@@ -1590,8 +1615,8 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
               return (
                 provider?.name?.toUpperCase() ===
                   CIERRE_FONDO_VENTAS_PROVIDER_NAME &&
-                getCostaRicaOperationalDateKey(
-                  String(entry.createdAt || ""),
+                getSalesClosingOperationalDateKey(
+                  entry,
                   activeEmpresaForCompany?.horarioApertura,
                 ) === cierreOperationalDateKey
               );
@@ -1600,7 +1625,9 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
       );
       let cierreVentasTurno: "D" | "N" | undefined;
       if (isCierreVentas) {
-        if (privilegedCierreVentas) {
+        if (recovery) {
+          cierreVentasTurno = "N";
+        } else if (privilegedCierreVentas) {
           cierreVentasTurno = manualCierreVentasTurno;
         } else if (cierreTiming?.withinHorario) {
           cierreVentasTurno = resolveFondoVentasClosingShift({
@@ -1709,6 +1736,7 @@ export async function handleSubmitFondo(deps: SubmitFondoDeps) {
       const pendingNightDailyClosing = cierreOperationalDateKey
         ? buildPendingNightDailyClosing({
             movementId,
+            recoveredOpeningId: recovery?.openingId,
             turno: cierreVentasTurno,
             createdAt: iso,
             operationalDateKey: cierreOperationalDateKey,

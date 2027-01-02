@@ -3,6 +3,7 @@ import { SchedulesService } from "@/services/schedules";
 import type { Empresas } from "@/types/firestore";
 import {
   getControlHorarioShiftTiming,
+  getEmployeesWithAssignedHoursForShift,
   resolveEmployeesFromControlHorario,
   resolveManagerFromControlHorario,
 } from "@/utils/controlHorarioManager";
@@ -239,11 +240,26 @@ export function useShiftScheduleResolver(args: {
   );
 
   const resolveShiftEmployeesForNow = useCallback(
-    async (nowISO: string) => {
+    async (nowISO: string, pendingNightDateKey?: string) => {
       if (!empresa) return null;
 
       const companyKeysToTry = getCompanyKeysToTry(company, empresa);
       if (companyKeysToTry.length === 0) return null;
+
+      if (pendingNightDateKey) {
+        const [year, month, day] = pendingNightDateKey.split("-").map(Number);
+        const month0 = month - 1;
+        const schedules = await Promise.all(companyKeysToTry.map((key) =>
+          getFGMonthlySchedulesCached(key, year, month0),
+        ));
+        const employees = getEmployeesWithAssignedHoursForShift(
+          schedules.flat(), day, "N", { year, month0 },
+        );
+        const shift = { withinHorario: true, expectedShift: "N", dateKey: pendingNightDateKey } as const;
+        return employees.length
+          ? { ...shift, mode: "available" as const, employees }
+          : { ...shift, mode: "missing" as const };
+      }
 
       const ymParts = getCostaRicaYearMonthParts(nowISO);
       if (!ymParts) return null;

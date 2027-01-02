@@ -38,6 +38,7 @@ type MovementDrawerProps = ComponentProps<typeof AgregarMovimiento> & {
   open: boolean;
   onClose: () => void;
   editingEntry: FondoEntry | null;
+  pendingNightDateKey?: string;
   movementAutoCloseLocked: boolean;
   onToggleMovementAutoCloseLocked: () => void;
   beforeConfirmSubmit?: () => boolean | Promise<boolean>;
@@ -49,6 +50,7 @@ export function MovementDrawer({
   open,
   onClose,
   editingEntry,
+  pendingNightDateKey,
   movementAutoCloseLocked,
   onToggleMovementAutoCloseLocked,
   beforeConfirmSubmit,
@@ -442,7 +444,9 @@ export function MovementDrawer({
           >
             {editingEntry
               ? `Editar movimiento #${editingEntry.invoiceNumber}`
-              : "Registrar movimiento"}
+              : pendingNightDateKey
+                ? `Cierre N del ${pendingNightDateKey.split("-").reverse().join("/")}`
+                : "Registrar movimiento"}
           </Typography>
           <Box
             sx={{

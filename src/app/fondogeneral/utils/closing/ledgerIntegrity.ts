@@ -45,6 +45,7 @@ const matchesPendingNightDailyClosing = (
     candidate.version === 1 &&
     candidate.turno === "N" &&
     candidate.movementId === expected.movementId &&
+    candidate.recoveredOpeningId === expected.recoveredOpeningId &&
     candidate.operationalDateKey === expected.operationalDateKey &&
     Date.parse(candidate.createdAt) === Date.parse(expected.createdAt),
   );
@@ -261,6 +262,9 @@ export async function loadPendingNightDailyClosingIntegrity(input: {
     const balance = (currency: "CRC" | "USD") => after.state.balancesByAccount.find(
       (item) => item.accountId === input.accountId && item.currency === currency,
     )?.currentBalance ?? 0;
+    if (input.pending.recoveredOpeningId && opening?.id !== input.pending.recoveredOpeningId) {
+      throw new Error("PENDING_NIGHT_DAILY_CLOSING_CHANGED");
+    }
     if (!opening) {
       return {
         ok: false,

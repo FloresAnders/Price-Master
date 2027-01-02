@@ -38,6 +38,7 @@ import {
   isAutoAdjustmentProvider,
 } from "../helpers";
 import { getCostaRicaOperationalDateKey } from "@/utils/controlHorarioManager";
+import { getPendingNightClosingDate } from "./pendingNightDailyClosing";
 import {
   AUTO_ADJUSTMENT_MANAGER,
   AUTO_ADJUSTMENT_PROVIDER_CODE,
@@ -296,7 +297,7 @@ export async function handleConfirmDailyClosing(
     closing.turno === "N" &&
     closingDateKey === pendingNightDailyClosing.operationalDateKey &&
     closingDateValue.getTime() ===
-      Date.parse(pendingNightDailyClosing.createdAt),
+      Date.parse(getPendingNightClosingDate(pendingNightDailyClosing)),
   );
   const sameDayClosings = dailyClosings.filter((item) =>
     item.id !== editingDailyClosingId &&
